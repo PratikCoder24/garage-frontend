@@ -6,13 +6,14 @@ import { toast } from "react-toastify";
 import {
     fetchJobCards,
     clearSelectedJobCard,
+    updateJobCardStatus,
 } from "../features/jobcard/JobCardSlice";
 import { fetchInvoiceByJobCardId } from "../features/invoice/InvoiceReducer";
 
 // Adjust these paths/names to match where your files actually live.
 import JobCardForm from "../components/jobcard/JobCardForm";
 import JobCardModal from "../components/jobcard/JobCardModal";
-import InvoiceView from "../components/invoice/InvoiceView";
+import InvoiceView from "../components/Invoice/InvoiceView";
 
 const WORKSHOP_NAME = "Ramnath Automobiles";
 const RECENT_LIMIT = 5;
@@ -119,6 +120,7 @@ const RecentJobCard = ({
     onEdit,
     onViewInvoice,
     isOpeningInvoice,
+    onStatusChange,
 }) => {
     const id = getJobCardId(jobCard);
     const status = getStatus(jobCard);
@@ -138,12 +140,29 @@ const RecentJobCard = ({
                     </span>
                 </div>
 
-                <span
-                    className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${style.className}`}
-                >
-                    <Icon name="clock" className="h-3.5 w-3.5" />
-                    {style.label}
-                </span>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                    <span
+                        className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${style.className}`}
+                    >
+                        <Icon name="clock" className="h-3.5 w-3.5" />
+                        {style.label}
+                    </span>
+
+                    {!isLocked && (
+                        <select
+                            value={status}
+                            onChange={(event) =>
+                                onStatusChange(jobCard, event.target.value)
+                            }
+                            className="max-w-32.5 rounded-lg border border-gray-200 px-2 py-1 text-xs outline-none focus:border-blue-500"
+                        >
+                            <option value="PENDING">Pending</option>
+                            <option value="IN_PROGRESS">In Progress</option>
+                            <option value="COMPLETED">Completed</option>
+                            <option value="CANCELLED">Cancelled</option>
+                        </select>
+                    )}
+                </div>
             </div>
 
             <p className="mt-3 truncate text-sm text-gray-600">
@@ -303,6 +322,37 @@ const HomePage = () => {
     const goCreate = () => setModal({ type: "create" });
     const goView = (id) => setModal({ type: "view", id });
     const goEdit = (id) => setModal({ type: "edit", id });
+
+    const handleStatusChange = async (jobCard, newStatus) => {
+        const id = getJobCardId(jobCard);
+        const currentStatus = getStatus(jobCard);
+
+        if (
+            !id ||
+            !newStatus ||
+            newStatus === currentStatus ||
+            currentStatus === "COMPLETED" ||
+            currentStatus === "CANCELLED"
+        ) {
+            return;
+        }
+
+        try {
+            await dispatch(
+                updateJobCardStatus({ id, status: newStatus })
+            ).unwrap();
+
+            toast.success("Job Card status updated.");
+
+            dispatch(fetchJobCards());
+        } catch (error) {
+            toast.error(
+                typeof error === "string"
+                    ? error
+                    : error?.message || "Failed to update job card status."
+            );
+        }
+    };
 
     const closeModal = () => {
         setModal(null);
@@ -471,6 +521,7 @@ const HomePage = () => {
                                     onView={goView}
                                     onEdit={goEdit}
                                     onViewInvoice={goInvoice}
+                                    onStatusChange={handleStatusChange}
                                     isOpeningInvoice={
                                         String(openingInvoiceId) ===
                                         String(getJobCardId(jobCard))
