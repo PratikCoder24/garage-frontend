@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "react-toastify";
 import { fetchAllCustomers } from "../../features/customer/CustomerReducer";
@@ -45,6 +45,110 @@ const formatDateForInput = (date) => {
     return date;
 };
 
+
+
+const FuelGauge = ({ value, onChange }) => {
+    const percentage = Math.max(0, Math.min(100, Number(value) || 0));
+
+    const centerX = 70;
+    const centerY = 70;
+    const radius = 50;
+    const circumference = Math.PI * radius;
+
+    const angle = Math.PI / 2 + (percentage / 100) * Math.PI;
+
+    const markerX = centerX + radius * Math.cos(angle);
+    const markerY = centerY + radius * Math.sin(angle);
+
+    const updateFuel = (event) => {
+        const svg = event.currentTarget;
+        const rect = svg.getBoundingClientRect();
+
+        const x = ((event.clientX - rect.left) / rect.width) * 110;
+        const y = ((event.clientY - rect.top) / rect.height) * 150;
+
+        const dx = x - centerX;
+        const dy = y - centerY;
+
+        let angle = Math.atan2(dy, dx);
+
+        if (angle < 0) {
+            angle += 2 * Math.PI;
+        }
+
+        angle = Math.max(
+            Math.PI / 2,
+            Math.min((3 * Math.PI) / 2, angle)
+        );
+
+        const nextValue = Math.round(
+            ((angle - Math.PI / 2) / Math.PI) * 100
+        );
+
+        onChange(String(nextValue));
+    };
+
+    return (
+        <div className="flex flex-col items-center select-none">
+            <div className="mb-1 text-center">
+                <span className="text-2xl font-bold text-blue-600">
+                    {percentage}%
+                </span>
+            </div>
+
+            <svg
+                viewBox="0 0 110 150"
+                className="h-37.5 w-27.5 touch-none cursor-pointer"
+                onPointerDown={(event) => {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    updateFuel(event);
+                }}
+                onPointerMove={(event) => {
+                    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                        updateFuel(event);
+                    }
+                }}
+            >
+                <path
+                    d="M 70 120 A 50 50 0 0 1 70 20"
+                    fill="none"
+                    stroke="#E5E7EB"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                />
+
+                <path
+                    d="M 70 120 A 50 50 0 0 1 70 20"
+                    fill="none"
+                    stroke="#16A34A"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeDasharray={`${(percentage / 100) * circumference} ${circumference}`}
+                    className="transition-all duration-100"
+                />
+
+                <circle
+                    cx={markerX}
+                    cy={markerY}
+                    r="7"
+                    fill="#16A34A"
+                    stroke="white"
+                    strokeWidth="2"
+                />
+
+                <text x="78" y="125" fontSize="11" fill="#6B7280">E</text>
+                <text x="12" y="75" fontSize="10" fill="#6B7280">½</text>
+                <text x="78" y="20" fontSize="11" fill="#6B7280">F</text>
+            </svg>
+
+            <p className="mt-1 text-center text-xs text-gray-500">
+                Tap or drag to adjust
+            </p>
+        </div>
+    );
+};
+
+
 /* ---------- shared mobile-friendly styles ---------- */
 const inputClass =
     "w-full rounded-xl border border-gray-200 bg-white px-3 py-3 text-base outline-none focus:border-blue-500 disabled:cursor-not-allowed disabled:bg-gray-100";
@@ -90,6 +194,10 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
     const [fuelLevel, setFuelLevel] = useState("");
     const [meterStatus, setMeterStatus] = useState("");
     const [reserveStatus, setReserveStatus] = useState("");
+
+    const fuelPhotoInputRef = useRef(null);
+    const [fuelPhoto, setFuelPhoto] = useState(null);
+    const [fuelPhotoPreview, setFuelPhotoPreview] = useState(null);
 
     const isEdit = Boolean(jobCardId);
 
@@ -189,6 +297,20 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             }))
         );
     }, [isOpen, jobCardId, selectedJobCard, vehicles, customers]);
+
+    useEffect(() => {
+        if (!fuelPhoto) {
+            setFuelPhotoPreview("");
+            return;
+        }
+
+        const previewUrl = URL.createObjectURL(fuelPhoto);
+        setFuelPhotoPreview(previewUrl);
+
+        return () => {
+            URL.revokeObjectURL(previewUrl);
+        };
+    }, [fuelPhoto]);
 
     const filteredCustomers = useMemo(() => {
         const value = customerSearch.trim().toLowerCase();
@@ -485,7 +607,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                         Number(fuelLevel) < 0 ||
                         Number(fuelLevel) > 100)
                 ) {
-                    toast.error("Please enter a fuel level between 0 and 100.");
+                    toast.error("Please enter a valid fuel level between 0 and 100.");
                     return;
                 }
             }
@@ -711,6 +833,12 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                                 setMeterStatus("");
                                                 setFuelLevel("");
                                                 setReserveStatus("");
+                                                setFuelPhoto(null);
+
+                                                if (fuelPhotoInputRef.current) {
+                                                    fuelPhotoInputRef.current.value = "";
+                                                }
+
                                             }}
                                             className={inputClass}
                                         >
@@ -728,6 +856,11 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                                 onChange={(e) => {
                                                     setMeterStatus(e.target.value);
                                                     setFuelLevel("");
+                                                    setFuelPhoto(null);
+
+                                                    if (fuelPhotoInputRef.current) {
+                                                        fuelPhotoInputRef.current.value = "";
+                                                    }
                                                 }}
                                                 className={inputClass}
                                             >
@@ -741,80 +874,92 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                     )}
 
 
+
+
                                     {fuelMethod === "METER" &&
                                         (meterStatus === "WORKING" || meterStatus === "FAULTY") && (
                                             <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
-                                                <div className="mb-4 flex items-center justify-between">
+                                                <div className="mb-3 flex items-center justify-between">
                                                     <label className="text-sm font-semibold text-gray-700">
                                                         Fuel Level
                                                     </label>
 
-                                                    <span className="text-2xl font-bold text-blue-600">
-                                                        {fuelLevel === "" ? "0%" : `${fuelLevel}%`}
+                                                    <span className="text-xs text-gray-500">
+                                                        {meterStatus === "WORKING"
+                                                            ? "Meter reading"
+                                                            : "Visual estimate"}
                                                     </span>
                                                 </div>
 
-                                                {/* Visual fuel gauge */}
-                                                <div className="relative mb-4 h-8 overflow-hidden rounded-lg border border-gray-300 bg-white">
-                                                    <div
-                                                        className={`h-full transition-all duration-300 ${Number(fuelLevel) <= 20
-                                                                ? "bg-red-500"
-                                                                : Number(fuelLevel) <= 50
-                                                                    ? "bg-yellow-400"
-                                                                    : "bg-green-500"
-                                                            }`}
-                                                        style={{
-                                                            width: `${fuelLevel === "" ? 0 : Number(fuelLevel)}%`,
-                                                        }}
-                                                    />
-                                                </div>
-
-                                                {/* Percentage slider */}
-                                                <input
-                                                    type="range"
-                                                    min="0"
-                                                    max="100"
-                                                    step="1"
-                                                    value={fuelLevel === "" ? 0 : fuelLevel}
-                                                    onChange={(e) => setFuelLevel(e.target.value)}
-                                                    className="w-full cursor-pointer accent-blue-600"
+                                                <FuelGauge
+                                                    value={fuelLevel}
+                                                    onChange={setFuelLevel}
                                                 />
 
-                                                <div className="mt-1 flex justify-between text-xs text-gray-500">
-                                                    <span>Empty</span>
-                                                    <span>Half</span>
-                                                    <span>Full</span>
-                                                </div>
+                                                {meterStatus === "WORKING" && (
+                                                    <div className="mt-4">
+                                                        <input
+                                                            ref={fuelPhotoInputRef}
+                                                            type="file"
+                                                            accept="image/*"
+                                                            capture="environment"
+                                                            className="hidden"
+                                                            onChange={(e) => {
+                                                                const file = e.target.files?.[0];
 
-                                                {/* Manual percentage input */}
-                                                <div className="mt-4">
-                                                    <label className={labelClass}>
-                                                        Enter Percentage Manually
-                                                    </label>
+                                                                if (!file) return;
 
-                                                    <input
-                                                        type="number"
-                                                        min="0"
-                                                        max="100"
-                                                        value={fuelLevel}
-                                                        onChange={(e) => {
-                                                            const value = e.target.value;
+                                                                if (!file.type.startsWith("image/")) {
+                                                                    toast.error("Please select a valid image.");
+                                                                    e.target.value = "";
+                                                                    return;
+                                                                }
 
-                                                            if (value === "") {
-                                                                setFuelLevel("");
-                                                            } else if (
-                                                                Number(value) >= 0 &&
-                                                                Number(value) <= 100
-                                                            ) {
-                                                                setFuelLevel(value);
-                                                            }
-                                                        }}
-                                                        placeholder="0 - 100"
-                                                        className={inputClass}
-                                                    />
-                                                </div>
+                                                                setFuelPhoto(file);
+                                                            }}
+                                                        />
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => fuelPhotoInputRef.current?.click()}
+                                                            className="flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-3 text-sm font-medium text-blue-600"
+                                                        >
+                                                            <span>📷</span>
+                                                            {fuelPhoto ? "Change Dashboard Photo" : "Capture Dashboard Photo"}
+                                                        </button>
+
+                                                        {fuelPhotoPreview && (
+                                                            <div className="mt-3 rounded-xl border bg-white p-3">
+                                                                <p className="mb-2 text-sm font-medium text-gray-700">
+                                                                    Dashboard Photo
+                                                                </p>
+
+                                                                <img
+                                                                    src={fuelPhotoPreview}
+                                                                    alt="Dashboard fuel gauge preview"
+                                                                    className="max-h-48 w-full rounded-lg object-contain"
+                                                                />
+
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setFuelPhoto(null);
+
+                                                                        if (fuelPhotoInputRef.current) {
+                                                                            fuelPhotoInputRef.current.value = "";
+                                                                        }
+                                                                    }}
+                                                                    className="mt-3 w-full rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-600"
+                                                                >
+                                                                    Remove Photo
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
+
 
                                     {fuelMethod === "RESERVE" && (
                                         <div>
