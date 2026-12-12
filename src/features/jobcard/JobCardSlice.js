@@ -288,6 +288,19 @@ export const saveFuelInReading = createAsyncThunk("/jobcards/saveFuelInReading",
     }
 }); 
 
+export const analyzeFuelImage = createAsyncThunk("/jobcards/analyzeFuelImage", async (image, thunkAPI) => {
+    try {
+        const response = await fuelReadingApi.analyzeFuelImage(image);      
+        return response.data;
+    } catch (error) {
+        return thunkAPI.rejectWithValue(
+            error.response?.data?.error ||
+            error.response?.data?.message ||
+            "Failed to analyze fuel image!"
+        );
+    }
+});
+
 const initialState = {
     jobCards: [],
     isLoading: false,
@@ -654,6 +667,18 @@ export const jobCardSlice = createSlice({
                 state.isSaving = false;
                 state.error = action.payload;
             })
+            .addCase(analyzeFuelImage.pending, (state) => {
+                state.isLoading = true;
+                state.error = null;
+            })
+            .addCase(analyzeFuelImage.fulfilled, (state, action) => {
+                state.isLoading = false;
+                state.error = null;
+            })
+            .addCase(analyzeFuelImage.rejected, (state, action) => {
+                state.isLoading = false;
+                state.error = action.payload;
+            });
 
     },
 });

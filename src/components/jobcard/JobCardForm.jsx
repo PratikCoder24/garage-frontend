@@ -15,6 +15,7 @@ import {
     addServiceToJobCard,
     addPartToJobCard,
     estimateCost,
+    analyzeFuelImage,
 } from "../../features/jobcard/JobCardSlice";
 
 /* ---------- pure helpers (no component state needed) ---------- */
@@ -199,6 +200,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
     const [fuelPhoto, setFuelPhoto] = useState(null);
     const [fuelPhotoPreview, setFuelPhotoPreview] = useState(null);
 
+    const [isAnalyzingImage, setIsAnalyzingImage] = useState(false);
+
     const isEdit = Boolean(jobCardId);
 
     useEffect(() => {
@@ -311,6 +314,39 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             URL.revokeObjectURL(previewUrl);
         };
     }, [fuelPhoto]);
+
+    const handleAnalyzeFuelImage = async (e) => {
+        const file = e.target.files?.[0];
+
+        if (!file) return;
+
+        if (!file.type.startsWith("image/")) {
+            toast.error("Please select a valid image.");
+            e.target.value = "";
+            return;
+        }
+
+        setFuelPhoto(file);
+
+        setIsAnalyzingImage(true);
+
+        try {
+            const result = await dispatch(analyzeFuelImage(file)).unwrap();
+
+            const estimatedFuelLevel = result?.estimatedFuelLevel;
+
+            if (estimatedFuelLevel !== undefined && estimatedFuelLevel !== null) {
+                setFuelLevel(String(estimatedFuelLevel));
+                toast.success(`Estimated fuel level: ${estimatedFuelLevel}%`);
+            } else {
+                toast.info("Could not estimate fuel level from the image, Please adjust manually!");
+            }
+        } catch (error) {
+            toast.error(error?.message || error || "Failed to analyze fuel image.");
+        } finally {
+            setIsAnalyzingImage(false);
+        }
+    };
 
     const filteredCustomers = useMemo(() => {
         const value = customerSearch.trim().toLowerCase();
@@ -904,28 +940,21 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                                             accept="image/*"
                                                             capture="environment"
                                                             className="hidden"
-                                                            onChange={(e) => {
-                                                                const file = e.target.files?.[0];
-
-                                                                if (!file) return;
-
-                                                                if (!file.type.startsWith("image/")) {
-                                                                    toast.error("Please select a valid image.");
-                                                                    e.target.value = "";
-                                                                    return;
-                                                                }
-
-                                                                setFuelPhoto(file);
-                                                            }}
+                                                            onChange={handleAnalyzeFuelImage}
                                                         />
 
                                                         <button
                                                             type="button"
+                                                            disabled={isAnalyzingImage}
                                                             onClick={() => fuelPhotoInputRef.current?.click()}
                                                             className="flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-3 text-sm font-medium text-blue-600"
                                                         >
                                                             <span>📷</span>
-                                                            {fuelPhoto ? "Change Dashboard Photo" : "Capture Dashboard Photo"}
+                                                            {isAnalyzingImage
+                                                                ? "Analyzing Image..."
+                                                                : fuelPhoto
+                                                                    ? "Change Dashboard Photo"
+                                                                    : "Capture Dashboard Photo"}
                                                         </button>
 
                                                         {fuelPhotoPreview && (
