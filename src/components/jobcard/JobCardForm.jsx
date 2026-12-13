@@ -265,6 +265,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
     const vehicleType = selectedVehicle?.vehicleType;
 
     const [condition, setCondition] = useState("");
+    const [damageMarks, setDamageMarks] = useState([]);
     const [deliveryDate, setDeliveryDate] = useState("");
 
     const [customerSearch, setCustomerSearch] = useState("");
@@ -323,6 +324,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         setCustomerId("");
         setVehicleId("");
         setCondition("");
+        setDamageMarks([]);
         setDeliveryDate("");
 
         setCustomerSearch("");
@@ -360,6 +362,11 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             selectedJobCard.conditionNotes ??
             selectedJobCard.condition ??
             ""
+        );
+
+        setDamageMarks(
+            selectedJobCard.damageMarks ??
+            []
         );
 
         setDeliveryDate(
@@ -882,7 +889,6 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
     };
 
     const goToNextStep = () => {
-        console.log("Continue clicked. Current step:", currentStep);
 
         if (!validateStep(currentStep)) return;
 
@@ -900,7 +906,6 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
     const handleSubmit = async (event) => {
         event.preventDefault();
 
-        console.log("HANDLE SUBMIT CALLED. Current step:", currentStep);
 
         if (currentStep !== WIZARD_STEPS.length) return;
 
@@ -913,6 +918,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             vehicleId: Number(vehicleId),
             condition: condition.trim(),
             deliveryDate: deliveryDate || null,
+            damageMarks,
         };
 
         let fuelReadingPayload = null;
@@ -1234,6 +1240,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                         vehicleType={vehicleType}
                                         condition={condition}
                                         setCondition={setCondition}
+                                        damageMarks= {damageMarks}
+                                        setDamageMarks={setDamageMarks}
                                     />
                                 ) : (
                                     <div className="rounded-xl border border-dashed border-gray-300 p-4 text-sm text-gray-500">

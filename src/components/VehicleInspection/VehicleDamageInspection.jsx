@@ -1,11 +1,15 @@
 
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
 import {
-    ContactShadows,
-    Environment,
-    useGLTF,
-} from "@react-three/drei";
+    Suspense,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
+
+import { Canvas, useThree } from "@react-three/fiber";
+import { Environment, useGLTF } from "@react-three/drei";
+import { Vector3 } from "three";
 
 const VIEWS = ["FRONT", "REAR", "LEFT", "RIGHT"];
 
@@ -18,100 +22,75 @@ const DAMAGE_TYPES = [
     "Good",
 ];
 
+const DAMAGE_COLORS = {
+    Scratched: "#f59e0b",
+    Dented: "#ef4444",
+    Cracked: "#a855f7",
+    Broken: "#dc2626",
+    Damaged: "#f97316",
+    Good: "#16a34a",
+};
+
 const MOTORCYCLE_PARTS = {
     FRONT: [
         "Headlight",
         "Front Mudguard",
         "Front Tyre",
-        "Left Indicator",
-        "Right Indicator",
         "Left Mirror",
         "Right Mirror",
         "Handlebar",
     ],
     REAR: [
-        "Tail Light",
-        "Rear Mudguard",
         "Rear Tyre",
         "Left Indicator",
         "Right Indicator",
-        "Number Plate",
-        "Seat",
+        "Rear Panel",
     ],
+
     LEFT: [
-        "Fuel Tank",
         "Left Side Panel",
-        "Left Mirror",
-        "Left Indicator",
-        "Front Mudguard",
-        "Rear Mudguard",
-        "Front Tyre",
-        "Rear Tyre",
-        "Seat",
+        "Rear Panel",
         "Exhaust",
-    ],
-    RIGHT: [
         "Fuel Tank",
+    ],
+
+    RIGHT: [
         "Right Side Panel",
-        "Right Mirror",
-        "Right Indicator",
-        "Front Mudguard",
-        "Rear Mudguard",
-        "Front Tyre",
-        "Rear Tyre",
-        "Seat",
-        "Exhaust",
+        "Rear Panel",
+        "Fuel Tank",
     ],
 };
 
 const SCOOTER_PARTS = {
     FRONT: [
-        "Front Panel",
+        "Left Mirror",
+        "Right Mirror",
         "Headlight",
-        "Front Mudguard",
-        "Front Tyre",
-        "Left Indicator",
-        "Right Indicator",
-        "Left Mirror",
-        "Right Mirror",
-    ],
-    REAR: [
-        "Tail Light",
-        "Rear Panel",
-        "Rear Mudguard",
-        "Rear Tyre",
-        "Number Plate",
-        "Seat",
-        "Left Indicator",
-        "Right Indicator",
-    ],
-    LEFT: [
-        "Front Panel",
         "Left Side Panel",
-        "Left Indicator",
-        "Left Mirror",
-        "Front Mudguard",
-        "Rear Mudguard",
-        "Front Tyre",
-        "Rear Tyre",
-        "Seat",
-        "Floorboard",
-    ],
-    RIGHT: [
-        "Front Panel",
         "Right Side Panel",
-        "Right Indicator",
-        "Right Mirror",
-        "Front Mudguard",
-        "Rear Mudguard",
         "Front Tyre",
+        "Front Mudguard",
+    ],
+
+    REAR: [
         "Rear Tyre",
-        "Seat",
+        "Left Indicator",
+        "Right Indicator",
+        "Rear Panel",
+    ],
+
+    LEFT: [
+        "Left Side Panel",
+        "Rear Panel",
+        "Floorboard",
+        "Exhaust",
+    ],
+
+    RIGHT: [
+        "Right Side Panel",
         "Floorboard",
     ],
 };
-
-
 
 const CAMERA_POSITIONS = {
     FRONT: [0, 0.85, 2.65],
@@ -124,7 +103,8 @@ function InspectionCamera({ view }) {
     const { camera } = useThree();
 
     useEffect(() => {
-        const position = CAMERA_POSITIONS[view] || CAMERA_POSITIONS.LEFT;
+        const position =
+            CAMERA_POSITIONS[view] || CAMERA_POSITIONS.LEFT;
 
         camera.position.set(...position);
         camera.up.set(0, 1, 0);
@@ -138,10 +118,13 @@ function InspectionCamera({ view }) {
 function InspectionScene({ view, children }) {
     return (
         <Canvas
-            shadows
-            dpr={[1, 2]}
+            dpr={[1, 1.25]}
             camera={{ position: CAMERA_POSITIONS.LEFT, fov: 38 }}
-            gl={{ antialias: true, alpha: true }}
+            gl={{
+                antialias: false,
+                alpha: true,
+                powerPreference: "high-performance",
+            }}
         >
             <InspectionCamera view={view} />
 
@@ -152,14 +135,6 @@ function InspectionScene({ view, children }) {
             <directionalLight
                 position={[4, 7, 5]}
                 intensity={2.2}
-                castShadow
-                shadow-mapSize-width={2048}
-                shadow-mapSize-height={2048}
-            />
-
-            <directionalLight
-                position={[-4, 3, -4]}
-                intensity={1.1}
             />
 
             <Environment preset="studio" />
@@ -168,28 +143,99 @@ function InspectionScene({ view, children }) {
                 {children}
             </Suspense>
 
-            <ContactShadows
-                position={[0, 0.005, 0]}
-                opacity={0.35}
-                scale={5}
-                blur={2.5}
-                far={3}
-            />
-
             <mesh
                 rotation={[-Math.PI / 2, 0, 0]}
                 position={[0, -0.01, 0]}
-                receiveShadow
             >
                 <planeGeometry args={[10, 10]} />
-                <shadowMaterial opacity={0.12} />
+                <meshBasicMaterial
+                    color="#e2e8f0"
+                    transparent
+                    opacity={0.35}
+                />
             </mesh>
         </Canvas>
     );
 }
 
-// Load the actual GLB model and preserve its original materials.
-function VehicleGLB({ path }) {
+const MOTORCYCLE_HOTSPOTS = {
+    FRONT: [
+        ["Headlight", [0, 0.96, 0.48], [0.3, 0.2, 0.18]],
+        ["Front Mudguard", [0, 0.56, 0.72], [0.42, 0.13, 0.35]],
+        ["Front Tyre", [0, 0.3, 0.72], [0.3, 0.55, 0.3]],
+        ["Left Mirror", [-0.32, 1.2, 0.48], [0.16, 0.18, 0.18]],
+        ["Right Mirror", [0.32, 1.2, 0.48], [0.16, 0.18, 0.18]],
+        ["Handlebar", [0, 1.13, 0.43], [0.65, 0.12, 0.16]],
+    ],
+
+    REAR: [
+        ["Rear Tyre", [0, 0.31, -0.72], [0.3, 0.58, 0.3]],
+        ["Left Indicator", [-0.27, 0.82, -0.88], [0.13, 0.12, 0.13]],
+        ["Right Indicator", [0.27, 0.82, -0.88], [0.13, 0.12, 0.13]],
+        ["Rear Panel", [0, 0.83, -0.91], [0.42, 0.3, 0.18]],
+    ],
+
+    LEFT: [
+        ["Left Side Panel", [-0.22, 0.62, -0.4], [0.16, 0.34, 0.42]],
+        ["Rear Panel", [-0.2, 0.78, -0.72], [0.16, 0.3, 0.3]],
+        ["Exhaust", [-0.23, 0.4, -0.48], [0.16, 0.2, 0.65]],
+        ["Fuel Tank", [-0.2, 0.83, 0.02], [0.16, 0.38, 0.55]],
+    ],
+
+    RIGHT: [
+        ["Right Side Panel", [0.22, 0.62, -0.4], [0.16, 0.34, 0.42]],
+        ["Rear Panel", [0.2, 0.78, -0.72], [0.16, 0.3, 0.3]],
+        ["Fuel Tank", [0.2, 0.83, 0.02], [0.16, 0.38, 0.55]],
+    ],
+};
+
+const SCOOTER_HOTSPOTS = {
+    FRONT: [
+        ["Left Mirror", [-0.31, 1.17, 0.49], [0.15, 0.17, 0.16]],
+        ["Right Mirror", [0.31, 1.17, 0.49], [0.15, 0.17, 0.16]],
+        ["Headlight", [0, 0.92, 0.64], [0.28, 0.18, 0.1]],
+        ["Left Side Panel", [-0.2, 0.75, 0.46], [0.15, 0.62, 0.35]],
+        ["Right Side Panel", [0.2, 0.75, 0.46], [0.15, 0.62, 0.35]],
+        ["Front Tyre", [0, 0.23, 0.65], [0.28, 0.42, 0.28]],
+        ["Front Mudguard", [0, 0.46, 0.66], [0.38, 0.12, 0.3]],
+    ],
+
+    REAR: [
+        ["Rear Tyre", [0, 0.23, -0.65], [0.28, 0.42, 0.28]],
+        ["Left Indicator", [-0.27, 0.73, -0.87], [0.12, 0.12, 0.1]],
+        ["Right Indicator", [0.27, 0.73, -0.87], [0.12, 0.12, 0.1]],
+        ["Rear Panel", [0, 0.68, -0.64], [0.42, 0.38, 0.35]],
+    ],
+
+    LEFT: [
+        ["Left Side Panel", [-0.22, 0.62, -0.43], [0.14, 0.42, 0.45]],
+        ["Rear Panel", [-0.2, 0.68, -0.64], [0.15, 0.38, 0.35]],
+        ["Floorboard", [-0.2, 0.39, -0.02], [0.16, 0.13, 0.55]],
+        ["Exhaust", [-0.23, 0.4, -0.48], [0.16, 0.2, 0.65]],
+    ],
+
+    RIGHT: [
+        ["Right Side Panel", [0.22, 0.62, -0.43], [0.14, 0.42, 0.45]],
+        ["Floorboard", [0.2, 0.39, -0.02], [0.16, 0.13, 0.55]],
+    ],
+};
+
+function findMeshByPath(root, meshPath) {
+    let found = null;
+
+    root.traverse((object) => {
+        if (
+            object.isMesh &&
+            object.userData.damageMeshPath === meshPath
+        ) {
+            found = object;
+        }
+    });
+
+    return found;
+}
+
+function VehicleGLB({ path, onDamageClick, markingEnabled }) {
     const { scene } = useGLTF(path);
 
     const model = useMemo(() => {
@@ -197,35 +243,62 @@ function VehicleGLB({ path }) {
 
         clone.traverse((object) => {
             if (object.isMesh) {
-                object.castShadow = true;
-                object.receiveShadow = true;
+                object.castShadow = false;
+                object.receiveShadow = false;
+
+                const parts = [];
+                let current = object;
+
+                while (current && current !== clone) {
+                    const parent = current.parent;
+
+                    parts.unshift(
+                        `${current.name || current.type}[${parent
+                            ? parent.children.indexOf(current)
+                            : 0
+                        }]`
+                    );
+
+                    current = parent;
+                }
+
+                object.userData.damageMeshPath = parts.join("/");
             }
         });
 
         return clone;
     }, [scene]);
 
-    return <primitive object={model} />;
+    return (
+        <primitive
+            object={model}
+            onClick={(event) => {
+                if (!markingEnabled || !event.object.isMesh) return;
+
+                event.stopPropagation();
+                onDamageClick(event, event.object);
+            }}
+        />
+    );
 }
 
-// Transparent hit areas make the actual model inspectable.
-// The selected area becomes visible in blue.
 function InspectionHotspot({
     name,
     position,
     size,
     selectedPart,
     onSelect,
+    markingEnabled,
 }) {
     const [hovered, setHovered] = useState(false);
 
     const active = selectedPart === name;
-
     const hotspotSize = size.map((value) => value * 1.15);
 
     return (
         <mesh
             position={position}
+            raycast={markingEnabled ? () => null : undefined}
             onClick={(event) => {
                 event.stopPropagation();
                 onSelect(name);
@@ -241,111 +314,76 @@ function InspectionHotspot({
             <meshBasicMaterial
                 color={active ? "#0284c7" : "#38bdf8"}
                 transparent
-                opacity={active ? 0.42 : hovered ? 0.20 : 0.001}
+                opacity={active ? 0.35 : hovered ? 0.25 : 0.12}
                 depthWrite={false}
             />
         </mesh>
     );
 }
 
-const MOTORCYCLE_HOTSPOTS = {
-    FRONT: [
-        ["Headlight", [0, 0.96, 0.48], [0.3, 0.2, 0.18]],
-        ["Front Mudguard", [0, 0.56, 0.72], [0.42, 0.13, 0.35]],
-        ["Front Tyre", [0, 0.3, 0.72], [0.3, 0.55, 0.3]],
-        ["Left Indicator", [-0.3, 0.84, 0.48], [0.13, 0.12, 0.12]],
-        ["Right Indicator", [0.3, 0.84, 0.48], [0.13, 0.12, 0.12]],
-        ["Left Mirror", [-0.32, 1.2, 0.48], [0.16, 0.18, 0.18]],
-        ["Right Mirror", [0.32, 1.2, 0.48], [0.16, 0.18, 0.18]],
-        ["Handlebar", [0, 1.13, 0.43], [0.65, 0.12, 0.16]],
-    ],
+function DamageMark({ mark, groupRef }) {
+    const meshRef = useRef();
 
-    REAR: [
-        ["Tail Light", [0, 0.83, -0.91], [0.24, 0.17, 0.14]],
-        ["Rear Mudguard", [0, 0.52, -0.83], [0.4, 0.15, 0.35]],
-        ["Rear Tyre", [0, 0.31, -0.72], [0.3, 0.58, 0.3]],
-        ["Left Indicator", [-0.27, 0.82, -0.88], [0.13, 0.12, 0.13]],
-        ["Right Indicator", [0.27, 0.82, -0.88], [0.13, 0.12, 0.13]],
-        ["Number Plate", [0, 0.63, -1.0], [0.25, 0.22, 0.06]],
-        ["Seat", [0, 0.96, -0.55], [0.48, 0.2, 0.55]],
-    ],
+    useEffect(() => {
+        if (!meshRef.current || !groupRef.current) return;
 
-    LEFT: [
-        ["Fuel Tank", [-0.2, 0.83, 0.02], [0.16, 0.38, 0.55]],
-        ["Left Side Panel", [-0.22, 0.62, -0.4], [0.16, 0.34, 0.42]],
-        ["Left Mirror", [-0.32, 1.2, 0.48], [0.16, 0.18, 0.18]],
-        ["Left Indicator", [-0.27, 0.84, 0.48], [0.13, 0.12, 0.12]],
-        ["Front Mudguard", [-0.05, 0.56, 0.72], [0.42, 0.13, 0.35]],
-        ["Rear Mudguard", [-0.05, 0.52, -0.83], [0.4, 0.15, 0.35]],
-        ["Front Tyre", [-0.04, 0.3, 0.72], [0.3, 0.55, 0.3]],
-        ["Rear Tyre", [-0.04, 0.31, -0.72], [0.3, 0.58, 0.3]],
-        ["Seat", [-0.18, 0.96, -0.55], [0.18, 0.2, 0.55]],
-        ["Exhaust", [-0.23, 0.4, -0.48], [0.16, 0.2, 0.65]],
-    ],
+        const targetMesh = findMeshByPath(
+            groupRef.current,
+            mark.meshPath
+        );
 
-    RIGHT: [
-        ["Fuel Tank", [0.2, 0.83, 0.02], [0.16, 0.38, 0.55]],
-        ["Right Side Panel", [0.22, 0.62, -0.4], [0.16, 0.34, 0.42]],
-        ["Right Mirror", [0.32, 1.2, 0.48], [0.16, 0.18, 0.18]],
-        ["Right Indicator", [0.27, 0.84, 0.48], [0.13, 0.12, 0.12]],
-        ["Front Mudguard", [0.05, 0.56, 0.72], [0.42, 0.13, 0.35]],
-        ["Rear Mudguard", [0.05, 0.52, -0.83], [0.4, 0.15, 0.35]],
-        ["Front Tyre", [0.04, 0.3, 0.72], [0.3, 0.55, 0.3]],
-        ["Rear Tyre", [0.04, 0.31, -0.72], [0.3, 0.58, 0.3]],
-        ["Seat", [0.18, 0.96, -0.55], [0.18, 0.2, 0.55]],
-        ["Exhaust", [0.23, 0.4, -0.48], [0.16, 0.2, 0.65]],
-    ],
-};
+        if (!targetMesh) return;
 
-const SCOOTER_HOTSPOTS = {
-    FRONT: [
-        ["Front Panel", [0, 0.78, 0.48], [0.42, 0.62, 0.22]],
-        ["Headlight", [0, 0.92, 0.64], [0.28, 0.18, 0.1]],
-        ["Front Mudguard", [0, 0.46, 0.66], [0.38, 0.12, 0.3]],
-        ["Front Tyre", [0, 0.23, 0.65], [0.28, 0.42, 0.28]],
-        ["Left Indicator", [-0.27, 0.76, 0.57], [0.12, 0.12, 0.12]],
-        ["Right Indicator", [0.27, 0.76, 0.57], [0.12, 0.12, 0.12]],
-        ["Left Mirror", [-0.31, 1.17, 0.49], [0.15, 0.17, 0.16]],
-        ["Right Mirror", [0.31, 1.17, 0.49], [0.15, 0.17, 0.16]],
-    ],
+        const localPoint = new Vector3(...mark.meshPosition);
 
-    REAR: [
-        ["Tail Light", [0, 0.77, -0.89], [0.25, 0.16, 0.1]],
-        ["Rear Panel", [0, 0.68, -0.64], [0.42, 0.38, 0.35]],
-        ["Rear Mudguard", [0, 0.45, -0.75], [0.38, 0.12, 0.3]],
-        ["Rear Tyre", [0, 0.23, -0.65], [0.28, 0.42, 0.28]],
-        ["Number Plate", [0, 0.53, -0.96], [0.24, 0.2, 0.05]],
-        ["Seat", [0, 0.94, -0.25], [0.48, 0.2, 0.65]],
-        ["Left Indicator", [-0.27, 0.73, -0.87], [0.12, 0.12, 0.1]],
-        ["Right Indicator", [0.27, 0.73, -0.87], [0.12, 0.12, 0.1]],
-    ],
+        const localNormal = new Vector3(
+            ...(mark.meshNormal || [0, 1, 0])
+        ).normalize();
 
-    LEFT: [
-        ["Front Panel", [-0.2, 0.75, 0.46], [0.15, 0.62, 0.35]],
-        ["Left Side Panel", [-0.22, 0.62, -0.43], [0.14, 0.42, 0.45]],
-        ["Left Indicator", [-0.27, 0.76, 0.57], [0.12, 0.12, 0.12]],
-        ["Left Mirror", [-0.31, 1.17, 0.49], [0.15, 0.17, 0.16]],
-        ["Front Mudguard", [-0.04, 0.46, 0.66], [0.38, 0.12, 0.3]],
-        ["Rear Mudguard", [-0.04, 0.45, -0.75], [0.38, 0.12, 0.3]],
-        ["Front Tyre", [-0.04, 0.23, 0.65], [0.28, 0.42, 0.28]],
-        ["Rear Tyre", [-0.04, 0.23, -0.65], [0.28, 0.42, 0.28]],
-        ["Seat", [-0.18, 0.94, -0.25], [0.18, 0.2, 0.65]],
-        ["Floorboard", [-0.2, 0.39, -0.02], [0.16, 0.13, 0.55]],
-    ],
+        const worldPoint = targetMesh.localToWorld(
+            localPoint.clone()
+        );
 
-    RIGHT: [
-        ["Front Panel", [0.2, 0.75, 0.46], [0.15, 0.62, 0.35]],
-        ["Right Side Panel", [0.22, 0.62, -0.43], [0.14, 0.42, 0.45]],
-        ["Right Indicator", [0.27, 0.76, 0.57], [0.12, 0.12, 0.12]],
-        ["Right Mirror", [0.31, 1.17, 0.49], [0.15, 0.17, 0.16]],
-        ["Front Mudguard", [0.04, 0.46, 0.66], [0.38, 0.12, 0.3]],
-        ["Rear Mudguard", [0.04, 0.45, -0.75], [0.38, 0.12, 0.3]],
-        ["Front Tyre", [0.04, 0.23, 0.65], [0.28, 0.42, 0.28]],
-        ["Rear Tyre", [0.04, 0.23, -0.65], [0.28, 0.42, 0.28]],
-        ["Seat", [0.18, 0.94, -0.25], [0.18, 0.2, 0.65]],
-        ["Floorboard", [0.2, 0.39, -0.02], [0.16, 0.13, 0.55]],
-    ],
-};
+        const worldNormal = localNormal
+            .transformDirection(targetMesh.matrixWorld);
+
+        const groupLocalPoint = groupRef.current.worldToLocal(
+            worldPoint.clone()
+        );
+
+        const groupLocalNormalEnd =
+            groupRef.current.worldToLocal(
+                worldPoint.clone().add(worldNormal)
+            );
+
+        const groupLocalNormal = groupLocalNormalEnd
+            .sub(groupLocalPoint)
+            .normalize();
+
+        meshRef.current.position.copy(
+            groupLocalPoint.addScaledVector(
+                groupLocalNormal,
+                0.008
+            )
+        );
+
+        meshRef.current.quaternion.setFromUnitVectors(
+            new Vector3(0, 0, 1),
+            groupLocalNormal
+        );
+    }, [mark, groupRef]);
+
+    return (
+        <mesh ref={meshRef} scale={0.018} renderOrder={10}>
+            <sphereGeometry args={[1, 12, 12]} />
+            <meshBasicMaterial
+                color={DAMAGE_COLORS[mark.damageType] || "#ef4444"}
+                depthTest
+                depthWrite={false}
+            />
+        </mesh>
+    );
+}
 
 function VehicleModel({
     path,
@@ -353,50 +391,113 @@ function VehicleModel({
     view,
     selectedPart,
     onSelect,
+    damageMarks,
+    onAddDamageMark,
+    damage,
+    vehicleType,
 }) {
+    const groupRef = useRef();
+
     const visibleHotspots = hotspots[view] || [];
+    const markingEnabled = Boolean(selectedPart && damage);
+
+    const handleDamageClick = (event, mesh) => {
+        if (!groupRef.current || !selectedPart || !damage) return;
+
+        const meshPosition = mesh.worldToLocal(
+            event.point.clone()
+        );
+
+        const worldNormal = event.face?.normal
+            ? event.face.normal
+                .clone()
+                .transformDirection(mesh.matrixWorld)
+            : new Vector3(0, 1, 0);
+
+        const meshNormalEnd = mesh.worldToLocal(
+            event.point.clone().add(worldNormal)
+        );
+
+        const meshNormal = meshNormalEnd
+            .sub(meshPosition)
+            .normalize();
+
+        onAddDamageMark({
+            id: `${Date.now()}-${Math.random()
+                .toString(36)
+                .slice(2)}`,
+            vehicleType,
+            part: selectedPart,
+            damageType: damage,
+            meshName: mesh.name,
+            meshPath: mesh.userData.damageMeshPath,
+            meshPosition: meshPosition.toArray(),
+            meshNormal: meshNormal.toArray(),
+            view,
+        });
+    };
+
+    const visibleMarks = (damageMarks || []).filter(
+        (mark) => mark.vehicleType === vehicleType
+    );
 
     return (
-        <group scale={1.12}>
-            <VehicleGLB path={path} />
+        <group ref={groupRef} scale={1.12}>
+            <VehicleGLB
+                path={path}
+                markingEnabled={markingEnabled}
+                onDamageClick={handleDamageClick}
+            />
 
-            {visibleHotspots.map(([name, position, size], index) => (
-                <InspectionHotspot
-                    key={`${view}-${name}-${index}`}
-                    name={name}
-                    position={position}
-                    size={size}
-                    selectedPart={selectedPart}
-                    onSelect={onSelect}
+            {/* Remount hotspots when switching selection/marking modes */}
+            <group
+                key={`${view}-${markingEnabled ? "marking" : "selecting"}`}
+            >
+                {visibleHotspots.map(([name, position, size], index) => (
+                    <InspectionHotspot
+                        key={`${view}-${name}-${index}`}
+                        name={name}
+                        position={position}
+                        size={size}
+                        selectedPart={selectedPart}
+                        onSelect={onSelect}
+                        markingEnabled={markingEnabled}
+                    />
+                ))}
+            </group>
+
+            {visibleMarks.map((mark, index) => (
+                <DamageMark
+                    key={mark.id || index}
+                    mark={mark}
+                    groupRef={groupRef}
                 />
             ))}
         </group>
     );
 }
 
-function MotorcycleArtwork({ view, selectedPart, onSelect }) {
+function MotorcycleArtwork(props) {
     return (
-        <InspectionScene view={view}>
+        <InspectionScene view={props.view}>
             <VehicleModel
+                {...props}
                 path="/model/motorcycle.glb"
                 hotspots={MOTORCYCLE_HOTSPOTS}
-                view={view}
-                selectedPart={selectedPart}
-                onSelect={onSelect}
+                vehicleType="MOTORCYCLE"
             />
         </InspectionScene>
     );
 }
 
-function ScooterArtwork({ view, selectedPart, onSelect }) {
+function ScooterArtwork(props) {
     return (
-        <InspectionScene view={view}>
+        <InspectionScene view={props.view}>
             <VehicleModel
+                {...props}
                 path="/model/scooter.glb"
                 hotspots={SCOOTER_HOTSPOTS}
-                view={view}
-                selectedPart={selectedPart}
-                onSelect={onSelect}
+                vehicleType="SCOOTER"
             />
         </InspectionScene>
     );
@@ -405,11 +506,12 @@ function ScooterArtwork({ view, selectedPart, onSelect }) {
 useGLTF.preload("/model/motorcycle.glb");
 useGLTF.preload("/model/scooter.glb");
 
-
 export default function VehicleDamageInspection({
     vehicleType,
     condition = "",
     setCondition,
+    damageMarks = [],
+    setDamageMarks,
 }) {
     const [view, setView] = useState("LEFT");
     const [selectedPart, setSelectedPart] = useState("");
@@ -418,8 +520,43 @@ export default function VehicleDamageInspection({
     if (!vehicleType) return null;
 
     const isMotorcycle = vehicleType === "MOTORCYCLE";
-    const parts = isMotorcycle ? MOTORCYCLE_PARTS : SCOOTER_PARTS;
+
+    const parts = isMotorcycle
+        ? MOTORCYCLE_PARTS
+        : SCOOTER_PARTS;
+
     const currentParts = parts[view] || [];
+
+    const addDamageMark = (mark) => {
+        if (!setDamageMarks) return;
+
+        setDamageMarks((previous = []) => [
+            ...previous,
+            mark,
+        ]);
+    };
+
+    // Undo only the most recently added mark for this vehicle type.
+    const undoLastDamageMark = () => {
+        if (!setDamageMarks) return;
+
+        setDamageMarks((previous = []) => {
+            const lastIndex = previous.findLastIndex(
+                (mark) => mark.vehicleType === vehicleType
+            );
+
+            if (lastIndex === -1) return previous;
+
+            return previous.filter(
+                (_, index) => index !== lastIndex
+            );
+        });
+    };
+
+    const clearSelection = () => {
+        setSelectedPart("");
+        setDamage("");
+    };
 
     const selectDamage = (damageType) => {
         if (!selectedPart || !setCondition) return;
@@ -430,9 +567,13 @@ export default function VehicleDamageInspection({
             const lines = previous
                 .split("\n")
                 .filter(Boolean)
-                .filter((item) => !item.startsWith(`${selectedPart} - `));
+                .filter(
+                    (item) =>
+                        !item.startsWith(`${selectedPart} - `)
+                );
 
             lines.push(line);
+
             return lines.join("\n");
         });
 
@@ -445,6 +586,10 @@ export default function VehicleDamageInspection({
         setDamage("");
     };
 
+    const currentMarkCount = (damageMarks || []).filter(
+        (mark) => mark.vehicleType === vehicleType
+    ).length;
+
     return (
         <section className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-950 px-5 py-4 text-white">
@@ -452,9 +597,11 @@ export default function VehicleDamageInspection({
                     <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-300">
                         Workshop inspection
                     </p>
+
                     <h3 className="mt-1 text-lg font-bold">
                         Vehicle Damage Inspection
                     </h3>
+
                     <p className="mt-1 text-xs text-slate-400">
                         Select a view, then choose the damaged vehicle part.
                     </p>
@@ -497,6 +644,9 @@ export default function VehicleDamageInspection({
                                         setSelectedPart(part);
                                         setDamage("");
                                     }}
+                                    damageMarks={damageMarks}
+                                    onAddDamageMark={addDamageMark}
+                                    damage={damage}
                                 />
                             ) : (
                                 <ScooterArtwork
@@ -506,12 +656,17 @@ export default function VehicleDamageInspection({
                                         setSelectedPart(part);
                                         setDamage("");
                                     }}
+                                    damageMarks={damageMarks}
+                                    onAddDamageMark={addDamageMark}
+                                    damage={damage}
                                 />
                             )}
                         </div>
 
                         <p className="pointer-events-none absolute bottom-3 text-[11px] text-slate-400">
-                            Select a highlighted vehicle component
+                            {selectedPart && damage
+                                ? "Click the exact location on the vehicle to add a mark"
+                                : "Select a highlighted vehicle component"}
                         </p>
                     </div>
 
@@ -550,10 +705,21 @@ export default function VehicleDamageInspection({
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                             Selected component
                         </p>
+
                         <p className="mt-1 min-h-6 font-bold text-slate-800">
                             {selectedPart || "No part selected"}
                         </p>
                     </div>
+
+                    {selectedPart && (
+                        <button
+                            type="button"
+                            onClick={clearSelection}
+                            className="mt-2 w-full rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-100"
+                        >
+                            Undo Part Selection
+                        </button>
+                    )}
 
                     <p className="mb-3 mt-5 text-xs font-semibold text-slate-600">
                         Select condition
@@ -580,8 +746,12 @@ export default function VehicleDamageInspection({
                         <p className="text-xs font-bold text-blue-800">
                             Inspection instructions
                         </p>
+
                         <p className="mt-1 text-xs leading-5 text-blue-700">
-                            Select a component and choose its condition. The result is added to Condition Notes automatically.
+                            Select a component and choose its condition.
+                            Then click the exact location on the 3D vehicle
+                            to add a visual damage mark. You can add multiple
+                            marks.
                         </p>
                     </div>
 
@@ -590,11 +760,31 @@ export default function VehicleDamageInspection({
                             <p className="text-xs font-semibold text-emerald-700">
                                 Condition recorded in the form
                             </p>
+
                             <p className="mt-1 text-sm font-bold text-emerald-900">
                                 {selectedPart} - {damage}
                             </p>
                         </div>
                     )}
+
+                    <div className="mt-4 rounded-lg border border-slate-200 p-3">
+                        <p className="text-xs font-semibold text-slate-600">
+                            Visual marks added
+                        </p>
+
+                        <p className="mt-1 text-lg font-bold text-slate-900">
+                            {currentMarkCount}
+                        </p>
+
+                        <button
+                            type="button"
+                            onClick={undoLastDamageMark}
+                            disabled={currentMarkCount === 0}
+                            className="mt-3 w-full rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                            Undo Last Mark
+                        </button>
+                    </div>
                 </aside>
             </div>
         </section>
