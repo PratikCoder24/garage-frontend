@@ -7,22 +7,22 @@ import { fetchAllCustomers } from "../../features/customer/CustomerReducer";
 import { fetchAllVehicles } from "../../features/vehicle/VehicleReducer";
 import { fetchAllServices } from "../../features/servicess/ServiceReducer";
 import { fetchAllParts } from "../../features/parts/PartsReducer";
-import { saveFuelInReading } from "../../features/jobcard/JobCardSlice";
 
 import VehicleDamageInspection from "../VehicleInspection/VehicleDamageInspection";
 
 import {
     fetchJobCardById,
     createJobCard,
-    updateJobCard,
     addServiceToJobCard,
     addPartToJobCard,
-    saveFuelInReading as saveFuelReading,
+    saveFuelInReading,
+    getFuelReadingByJobCardId,
     analyzeFuelImage,
     removeService,
     removePart,
     updateLabourFee,
     updatePriceUsed,
+    clearSelectedJobCard,
 } from "../../features/jobcard/JobCardSlice";
 
 /* ---------- Helpers ---------- */
@@ -48,14 +48,49 @@ const getPartPrice = (item) =>
 const formatDateForInput = (date) => {
     if (!date) return "";
 
-    const parts = date.split("-");
+    const value = String(date);
+    const parts = value.split("-");
 
-    if (parts[0].length === 2) {
+    if (parts[0]?.length === 2) {
         const [day, month, year] = parts;
         return `${year}-${month}-${day}`;
     }
 
-    return date;
+    return value;
+};
+
+/*
+ * The fuel endpoint may return one reading or a collection.
+ * This helper supports the common response shapes without
+ * changing the API response.
+ */
+const getFuelReadingRecord = (response) => {
+    if (!response) return null;
+
+    const data = response.data ?? response;
+
+    if (Array.isArray(data)) {
+        return (
+            data.find(
+                (item) =>
+                    item?.readingType === "IN" ||
+                    item?.type === "IN" ||
+                    item?.readingType === "INCOMING"
+            ) ?? data[0] ?? null
+        );
+    }
+
+    if (Array.isArray(data?.fuelReadings)) {
+        return getFuelReadingRecord(data.fuelReadings);
+    }
+
+    return (
+        data?.inReading ??
+        data?.fuelInReading ??
+        data?.fuelReading ??
+        data?.reading ??
+        data
+    );
 };
 
 const inputClass =
@@ -75,7 +110,7 @@ const removeBtnClass =
 
 /* ---------- Fuel Gauge ---------- */
 
-const FuelGauge = ({ value, onChange }) => {
+const FuelGauge = ({ value, onChange, readOnly = false }) => {
     const percentage = Math.max(0, Math.min(100, Number(value) || 0));
 
     const centerX = 70;
@@ -89,6 +124,8 @@ const FuelGauge = ({ value, onChange }) => {
     const markerY = centerY + radius * Math.sin(angle);
 
     const updateFuel = (event) => {
+        if (readOnly || !onChange) return;
+
         const svg = event.currentTarget;
         const rect = svg.getBoundingClientRect();
 
@@ -122,16 +159,32 @@ const FuelGauge = ({ value, onChange }) => {
 
             <svg
                 viewBox="0 0 110 150"
-                className="h-36 w-28 touch-none cursor-pointer"
-                onPointerDown={(event) => {
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    updateFuel(event);
-                }}
-                onPointerMove={(event) => {
-                    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                        updateFuel(event);
-                    }
-                }}
+                className={`h-36 w-28 touch-none ${
+                    readOnly ? "cursor-default" : "cursor-pointer"
+                }`}
+                onPointerDown={
+                    readOnly
+                        ? undefined
+                        : (event) => {
+                              event.currentTarget.setPointerCapture(
+                                  event.pointerId
+                              );
+                              updateFuel(event);
+                          }
+                }
+                onPointerMove={
+                    readOnly
+                        ? undefined
+                        : (event) => {
+                              if (
+                                  event.currentTarget.hasPointerCapture(
+                                      event.pointerId
+                                  )
+                              ) {
+                                  updateFuel(event);
+                              }
+                          }
+                }
             >
                 <path
                     d="M 70 120 A 50 50 0 0 1 70 20"
@@ -147,7 +200,9 @@ const FuelGauge = ({ value, onChange }) => {
                     stroke="#16A34A"
                     strokeWidth="10"
                     strokeLinecap="round"
-                    strokeDasharray={`${(percentage / 100) * circumference} ${circumference}`}
+                    strokeDasharray={`${
+                        (percentage / 100) * circumference
+                    } ${circumference}`}
                 />
 
                 <circle
@@ -159,13 +214,19 @@ const FuelGauge = ({ value, onChange }) => {
                     strokeWidth="2"
                 />
 
-                <text x="78" y="125" fontSize="11" fill="#6B7280">E</text>
-                <text x="12" y="75" fontSize="10" fill="#6B7280">½</text>
-                <text x="78" y="20" fontSize="11" fill="#6B7280">F</text>
+                <text x="78" y="125" fontSize="11" fill="#6B7280">
+                    E
+                </text>
+                <text x="12" y="75" fontSize="10" fill="#6B7280">
+                    ½
+                </text>
+                <text x="78" y="20" fontSize="11" fill="#6B7280">
+                    F
+                </text>
             </svg>
 
             <p className="mt-1 text-center text-xs text-gray-500">
-                Tap or drag to adjust
+                {readOnly ? "Saved fuel reading" : "Tap or drag to adjust"}
             </p>
         </div>
     );
@@ -201,10 +262,11 @@ const StepIndicator = ({ currentStep }) => (
                 return (
                     <div
                         key={step}
-                        className={`h-1.5 flex-1 rounded-full ${isComplete || isCurrent
-                            ? "bg-blue-600"
-                            : "bg-gray-200"
-                            }`}
+                        className={`h-1.5 flex-1 rounded-full ${
+                            isComplete || isCurrent
+                                ? "bg-blue-600"
+                                : "bg-gray-200"
+                        }`}
                     />
                 );
             })}
@@ -217,12 +279,13 @@ const StepIndicator = ({ currentStep }) => (
                 return (
                     <p
                         key={step}
-                        className={`text-center text-xs ${stepNumber === currentStep
-                            ? "font-semibold text-blue-600"
-                            : stepNumber < currentStep
-                                ? "font-medium text-gray-700"
-                                : "text-gray-400"
-                            }`}
+                        className={`text-center text-xs ${
+                            stepNumber === currentStep
+                                ? "font-semibold text-blue-600"
+                                : stepNumber < currentStep
+                                  ? "font-medium text-gray-700"
+                                  : "text-gray-400"
+                        }`}
                     >
                         {step}
                     </p>
@@ -237,8 +300,11 @@ const StepIndicator = ({ currentStep }) => (
 const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
     const dispatch = useDispatch();
 
-    const { selectedJobCard, isLoadingSelectedJobCard, isSaving } =
-        useSelector((state) => state.jobcards);
+    const {
+        selectedJobCard,
+        isLoadingSelectedJobCard,
+        isSaving,
+    } = useSelector((state) => state.jobcards);
 
     const customers =
         useSelector((state) => state.customers?.customers) || [];
@@ -307,9 +373,37 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         dispatch(fetchAllServices());
         dispatch(fetchAllParts());
 
-        if (jobCardId) {
-            dispatch(fetchJobCardById(jobCardId));
-        }
+        if (!jobCardId) return;
+
+        let cancelled = false;
+
+        const loadJobCard = async () => {
+            try {
+                dispatch(clearSelectedJobCard());
+
+                await dispatch(fetchJobCardById(jobCardId)).unwrap();
+
+                if (!cancelled) {
+                    await dispatch(
+                        getFuelReadingByJobCardId(jobCardId)
+                    ).unwrap();
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    toast.error(
+                        error?.message ||
+                            error ||
+                            "Failed to load Job Card details."
+                    );
+                }
+            }
+        };
+
+        loadJobCard();
+
+        return () => {
+            cancelled = true;
+        };
     }, [dispatch, isOpen, jobCardId]);
 
     /* ---------- Reset or hydrate form ---------- */
@@ -317,7 +411,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
     useEffect(() => {
         if (!isOpen) return;
 
-        setCurrentStep(1);
+        setCurrentStep(jobCardId ? 2 : 1);
 
         if (jobCardId) return;
 
@@ -360,50 +454,58 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
         setCondition(
             selectedJobCard.conditionNotes ??
-            selectedJobCard.condition ??
-            ""
+                selectedJobCard.condition ??
+                ""
         );
 
-        setDamageMarks(
-            selectedJobCard.damageMarks ??
-            []
-        );
+        setDamageMarks(selectedJobCard.damageMarks ?? []);
 
         setDeliveryDate(
             formatDateForInput(selectedJobCard.deliveryDate)
         );
 
+        const existingVehicleId =
+            selectedJobCard.vehicleId ??
+            selectedJobCard.vehicle?.id ??
+            selectedJobCard.vehicle?.vehicleId;
+
         const vehicle = vehicles.find(
             (item) =>
                 String(item.id ?? item.vehicleId) ===
-                String(selectedJobCard.vehicleId)
+                String(existingVehicleId)
         );
 
-        if (vehicle) {
-            setVehicleId(vehicle.id ?? vehicle.vehicleId);
-            setVehicleSearch(getVehicleNumber(vehicle));
+        const linkedCustomerId =
+            selectedJobCard.customerId ??
+            selectedJobCard.customer?.id ??
+            vehicle?.customerId ??
+            vehicle?.customer?.id;
 
-            const linkedCustomerId =
-                vehicle.customerId ?? vehicle.customer?.id;
+        const customer = customers.find(
+            (item) =>
+                String(item.id ?? item.customerId) ===
+                String(linkedCustomerId)
+        );
 
-            if (linkedCustomerId) {
-                setCustomerId(linkedCustomerId);
-
-                const customer = customers.find(
-                    (item) =>
-                        String(item.id ?? item.customerId) ===
-                        String(linkedCustomerId)
-                );
-
-                if (customer) {
-                    setCustomerSearch(getCustomerName(customer));
-                }
-            }
+        if (existingVehicleId != null) {
+            setVehicleId(existingVehicleId);
         }
 
-        if (selectedJobCard.customerName) {
-            setCustomerSearch(selectedJobCard.customerName);
+        setVehicleSearch(
+            selectedJobCard.vehicleNumber ??
+                selectedJobCard.vehicle?.vehicleNumber ??
+                (vehicle ? getVehicleNumber(vehicle) : "")
+        );
+
+        if (linkedCustomerId != null) {
+            setCustomerId(linkedCustomerId);
         }
+
+        setCustomerSearch(
+            selectedJobCard.customerName ??
+                selectedJobCard.customer?.name ??
+                (customer ? getCustomerName(customer) : "")
+        );
 
         setSelectedServices(
             (selectedJobCard.services || []).map((item) => ({
@@ -427,6 +529,42 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                 priceUsed: Number(item.priceUsed ?? item.price ?? 0),
             }))
         );
+
+        /* Hydrate separately fetched fuel reading */
+        const reading = getFuelReadingRecord(
+            selectedJobCard.fuelReadings
+        );
+
+        if (reading) {
+            const method =
+                reading.fuelMethod ??
+                reading.recordingMethod ??
+                reading.method ??
+                "";
+
+            const level =
+                reading.fuelLevel ??
+                reading.fuelLevelPercentage ??
+                reading.fuelPercentage ??
+                reading.estimatedFuelLevel;
+
+            setFuelMethod(method);
+            setFuelLevel(
+                level !== undefined && level !== null
+                    ? String(level)
+                    : ""
+            );
+            setMeterStatus(
+                reading.meterStatus ??
+                    reading.fuelMeterStatus ??
+                    ""
+            );
+            setReserveStatus(
+                reading.reserveStatus ??
+                    reading.fuelReserveStatus ??
+                    ""
+            );
+        }
     }, [
         isOpen,
         jobCardId,
@@ -486,8 +624,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         } catch (error) {
             toast.error(
                 error?.message ||
-                error ||
-                "Failed to analyze fuel image."
+                    error ||
+                    "Failed to analyze fuel image."
             );
         } finally {
             setIsAnalyzingImage(false);
@@ -580,8 +718,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
     /* ---------- Totals ---------- */
 
     const serviceTotal = selectedServices.reduce(
-        (total, item) =>
-            total + Number(item.labourFee || 0),
+        (total, item) => total + Number(item.labourFee || 0),
         0
     );
 
@@ -589,7 +726,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         (total, item) =>
             total +
             Number(item.quantity || 0) *
-            Number(item.priceUsed || 0),
+                Number(item.priceUsed || 0),
         0
     );
 
@@ -705,9 +842,9 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             previous.map((item, i) =>
                 i === index
                     ? {
-                        ...item,
-                        labourFee: value === "" ? "" : Number(value),
-                    }
+                          ...item,
+                          labourFee: value === "" ? "" : Number(value),
+                      }
                     : item
             )
         );
@@ -718,9 +855,9 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             previous.map((item, i) =>
                 i === index
                     ? {
-                        ...item,
-                        quantity: value === "" ? "" : Number(value),
-                    }
+                          ...item,
+                          quantity: value === "" ? "" : Number(value),
+                      }
                     : item
             )
         );
@@ -731,9 +868,9 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             previous.map((item, i) =>
                 i === index
                     ? {
-                        ...item,
-                        priceUsed: value === "" ? "" : Number(value),
-                    }
+                          ...item,
+                          priceUsed: value === "" ? "" : Number(value),
+                      }
                     : item
             )
         );
@@ -763,9 +900,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
         if (item.itemId) {
             try {
-                await dispatch(
-                    removePart(item.itemId)
-                ).unwrap();
+                await dispatch(removePart(item.itemId)).unwrap();
             } catch (error) {
                 toast.error(error || "Failed to remove part.");
                 return;
@@ -826,10 +961,26 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         }
     };
 
+    /* ---------- Fuel payload for new Job Cards ---------- */
+
+    const fuelReadingPayload = useMemo(() => {
+        if (!fuelMethod) return null;
+
+        return {
+            fuelMethod,
+            fuelLevel:
+                fuelLevel === "" ? null : Number(fuelLevel),
+            meterStatus: meterStatus || null,
+            reserveStatus: reserveStatus || null,
+        };
+    }, [fuelMethod, fuelLevel, meterStatus, reserveStatus]);
+
     /* ---------- Step validation ---------- */
 
     const validateStep = (step) => {
         if (step === 1) {
+            if (isEdit) return true;
+
             if (!customerId) {
                 toast.error("Please select a customer.");
                 return false;
@@ -844,10 +995,11 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         }
 
         if (step === 2) {
-
             if (!isEdit) {
                 if (!fuelMethod) {
-                    toast.error("Please select a fuel recording method.");
+                    toast.error(
+                        "Please select a fuel recording method."
+                    );
                     return false;
                 }
 
@@ -860,11 +1012,9 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                     if (
                         (meterStatus === "WORKING" ||
                             meterStatus === "FAULTY") &&
-                        (
-                            fuelLevel === "" ||
+                        (fuelLevel === "" ||
                             Number(fuelLevel) < 0 ||
-                            Number(fuelLevel) > 100
-                        )
+                            Number(fuelLevel) > 100)
                     ) {
                         toast.error(
                             "Please enter a valid fuel level between 0 and 100."
@@ -889,7 +1039,6 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
     };
 
     const goToNextStep = () => {
-
         if (!validateStep(currentStep)) return;
 
         setCurrentStep((step) =>
@@ -906,68 +1055,29 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
     const handleSubmit = async (event) => {
         event.preventDefault();
 
-
         if (currentStep !== WIZARD_STEPS.length) return;
 
-        if (!validateStep(1) || !validateStep(2)) {
+        if (!isEdit && (!validateStep(1) || !validateStep(2))) {
             setCurrentStep(!customerId || !vehicleId ? 1 : 2);
             return;
-        }
-
-        const payload = {
-            vehicleId: Number(vehicleId),
-            condition: condition.trim(),
-            deliveryDate: deliveryDate || null,
-            damageMarks,
-        };
-
-        let fuelReadingPayload = null;
-
-        if (!isEdit) {
-            if (fuelMethod === "METER") {
-                fuelReadingPayload = {
-                    readingMode:
-                        meterStatus === "WORKING"
-                            ? "METER"
-                            : meterStatus === "FAULTY"
-                                ? "VISUAL"
-                                : "UNKNOWN",
-
-                    fuelLevel:
-                        meterStatus === "WORKING" ||
-                            meterStatus === "FAULTY"
-                            ? Number(fuelLevel)
-                            : null,
-
-                    meterStatus,
-                    reserveStatus: "NOT_APPLICABLE",
-                };
-            } else if (fuelMethod === "RESERVE") {
-                fuelReadingPayload = {
-                    readingMode: "UNKNOWN",
-                    fuelLevel: null,
-                    meterStatus: "NOT_APPLICABLE",
-                    reserveStatus,
-                };
-            }
         }
 
         try {
             let id = jobCardId;
 
-            if (isEdit) {
-                await dispatch(
-                    updateJobCard({
-                        id: jobCardId,
-                        data: payload,
-                    })
-                ).unwrap();
-            } else {
+            if (!isEdit) {
+                const payload = {
+                    vehicleId: Number(vehicleId),
+                    condition: condition.trim(),
+                    deliveryDate: deliveryDate || null,
+                    damageMarks,
+                };
+
                 const result = await dispatch(
                     createJobCard(payload)
                 ).unwrap();
 
-                id = result?.id;
+                id = result?.id ?? result?.jobCardId;
 
                 if (!id) {
                     throw new Error(
@@ -985,21 +1095,22 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                 }
             }
 
+            // Edit mode updates only services and parts.
             await saveServices(id);
             await saveParts(id);
 
             toast.success(
                 isEdit
-                    ? "Job card updated successfully."
-                    : "Job card created successfully."
+                    ? "Job Card updated successfully."
+                    : "Job Card created successfully."
             );
 
             onClose();
         } catch (error) {
             toast.error(
                 error?.message ||
-                error ||
-                "Failed to save job card."
+                    error ||
+                    "Failed to save job card."
             );
         }
     };
@@ -1018,6 +1129,15 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         );
     }
 
+    /* ---------- Display values ---------- */
+
+    const displayFuelMethod =
+        fuelMethod === "METER"
+            ? "Meter"
+            : fuelMethod === "RESERVE"
+              ? "Reserve"
+              : fuelMethod || "-";
+
     /* ---------- Render ---------- */
 
     return (
@@ -1033,7 +1153,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
                         <p className="text-xs text-gray-500 sm:text-sm">
                             {isEdit
-                                ? "Update the job card details"
+                                ? "Update services and parts"
                                 : "Complete the steps to create a job card"}
                         </p>
                     </div>
@@ -1048,19 +1168,15 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                     </button>
                 </div>
 
-                {/* Progress */}
                 <StepIndicator currentStep={currentStep} />
 
                 <form
                     onSubmit={handleSubmit}
                     className="flex min-h-0 flex-1 flex-col"
                 >
-                    {/* Scrollable step content */}
                     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
 
-                        {/* =================================================
-                            STEP 1 — CUSTOMER & VEHICLE
-                        ================================================== */}
+                        {/* STEP 1 — CUSTOMER & VEHICLE */}
                         {currentStep === 1 && (
                             <div className="space-y-5">
                                 <div>
@@ -1068,27 +1184,40 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                         Customer & Vehicle
                                     </h3>
                                     <p className="mt-1 text-sm text-gray-500">
-                                        Select the customer and the vehicle being received.
+                                        {isEdit
+                                            ? "Saved customer and vehicle details."
+                                            : "Select the customer and the vehicle being received."}
                                     </p>
                                 </div>
 
-                                {/* customer */}
-                                <div className="relative" ref={customerDropdownRef}>
-                                    <label className={labelClass}>Customer</label>
+                                <div
+                                    className="relative"
+                                    ref={customerDropdownRef}
+                                >
+                                    <label className={labelClass}>
+                                        Customer
+                                    </label>
 
                                     <input
                                         type="text"
                                         value={customerSearch}
+                                        readOnly={isEdit}
                                         onChange={(e) => {
                                             setCustomerSearch(e.target.value);
                                             setCustomerId("");
                                             setVehicleId("");
                                             setVehicleSearch("");
                                             setShowVehicleOptions(false);
-                                            setShowCustomerOptions(e.target.value.trim().length > 0);
+                                            setShowCustomerOptions(
+                                                e.target.value.trim().length > 0
+                                            );
                                         }}
                                         onFocus={() => {
-                                            if (customerSearch.trim().length > 0 && !customerId) {
+                                            if (
+                                                !isEdit &&
+                                                customerSearch.trim().length > 0 &&
+                                                !customerId
+                                            ) {
                                                 setShowCustomerOptions(true);
                                             }
                                         }}
@@ -1097,78 +1226,109 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                         autoComplete="off"
                                     />
 
-                                    {showCustomerOptions && !customerId && (
-                                        <div className={dropdownClass}>
-                                            {filteredCustomers.length === 0 ? (
-                                                <p className="p-4 text-sm text-gray-500">
-                                                    No customers found.
-                                                </p>
-                                            ) : (
-                                                filteredCustomers.map((customer) => (
-                                                    <button
-                                                        key={customer.id ?? customer.customerId}
-                                                        type="button"
-                                                        onClick={() => selectCustomer(customer)}
-                                                        className={optionClass}
-                                                    >
-                                                        {getCustomerName(customer)}
-                                                    </button>
-                                                ))
-                                            )}
-                                        </div>
-                                    )}
+                                    {!isEdit &&
+                                        showCustomerOptions &&
+                                        !customerId && (
+                                            <div className={dropdownClass}>
+                                                {filteredCustomers.length === 0 ? (
+                                                    <p className="p-4 text-sm text-gray-500">
+                                                        No customers found.
+                                                    </p>
+                                                ) : (
+                                                    filteredCustomers.map(
+                                                        (customer) => (
+                                                            <button
+                                                                key={
+                                                                    customer.id ??
+                                                                    customer.customerId
+                                                                }
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    selectCustomer(customer)
+                                                                }
+                                                                className={optionClass}
+                                                            >
+                                                                {getCustomerName(
+                                                                    customer
+                                                                )}
+                                                            </button>
+                                                        )
+                                                    )
+                                                )}
+                                            </div>
+                                        )}
                                 </div>
 
-                                {/* vehicle */}
-                                <div className="relative" ref={vehicleDropdownRef}>
-                                    <label className={labelClass}>Vehicle</label>
+                                <div
+                                    className="relative"
+                                    ref={vehicleDropdownRef}
+                                >
+                                    <label className={labelClass}>
+                                        Vehicle
+                                    </label>
 
                                     <input
                                         type="text"
                                         value={vehicleSearch}
+                                        readOnly={isEdit}
                                         onChange={(e) => {
                                             setVehicleSearch(e.target.value);
                                             setVehicleId("");
-                                            setShowVehicleOptions(Boolean(customerId) && e.target.value.trim().length > 0);
+                                            setShowVehicleOptions(
+                                                Boolean(customerId) &&
+                                                    e.target.value.trim().length > 0
+                                            );
                                         }}
                                         onFocus={() => {
-                                            if (customerId && vehicleSearch.trim().length > 0 && !vehicleId) {
+                                            if (
+                                                !isEdit &&
+                                                customerId &&
+                                                vehicleSearch.trim().length > 0 &&
+                                                !vehicleId
+                                            ) {
                                                 setShowVehicleOptions(true);
                                             }
                                         }}
-                                        placeholder={
-                                            customerId
-                                                ? "Search this customer's vehicles"
-                                                : "Select a customer first"
-                                        }
-                                        disabled={!customerId}
+                                        placeholder="Vehicle registration number"
+                                        disabled={!isEdit && !customerId}
                                         className={inputClass}
                                         autoComplete="off"
                                     />
 
-                                    {showVehicleOptions && customerId && !vehicleId && (
-                                        <div className={dropdownClass}>
-                                            {filteredVehicles.length === 0 ? (
-                                                <p className="p-4 text-sm text-gray-500">
-                                                    No vehicles found.
-                                                </p>
-                                            ) : (
-                                                filteredVehicles.map((vehicle) => (
-                                                    <button
-                                                        key={vehicle.id ?? vehicle.vehicleId}
-                                                        type="button"
-                                                        onClick={() => selectVehicle(vehicle)}
-                                                        className={optionClass}
-                                                    >
-                                                        {getVehicleNumber(vehicle)}
-                                                    </button>
-                                                ))
-                                            )}
-                                        </div>
-                                    )}
+                                    {!isEdit &&
+                                        showVehicleOptions &&
+                                        customerId &&
+                                        !vehicleId && (
+                                            <div className={dropdownClass}>
+                                                {filteredVehicles.length === 0 ? (
+                                                    <p className="p-4 text-sm text-gray-500">
+                                                        No vehicles found.
+                                                    </p>
+                                                ) : (
+                                                    filteredVehicles.map(
+                                                        (vehicle) => (
+                                                            <button
+                                                                key={
+                                                                    vehicle.id ??
+                                                                    vehicle.vehicleId
+                                                                }
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    selectVehicle(vehicle)
+                                                                }
+                                                                className={optionClass}
+                                                            >
+                                                                {getVehicleNumber(
+                                                                    vehicle
+                                                                )}
+                                                            </button>
+                                                        )
+                                                    )
+                                                )}
+                                            </div>
+                                        )}
                                 </div>
 
-                                {/* Selected vehicle information */}
                                 {selectedVehicle && (
                                     <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
                                         <p className="text-xs font-medium uppercase tracking-wide text-blue-600">
@@ -1185,7 +1345,6 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                     </div>
                                 )}
 
-                                {/* Delivery date */}
                                 <div>
                                     <label className={labelClass}>
                                         Expected Delivery Date
@@ -1194,6 +1353,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                     <input
                                         type="date"
                                         value={deliveryDate}
+                                        readOnly={isEdit}
                                         onChange={(event) =>
                                             setDeliveryDate(event.target.value)
                                         }
@@ -1203,9 +1363,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                             </div>
                         )}
 
-                        {/* =================================================
-                            STEP 2 — INSPECTION & FUEL
-                        ================================================== */}
+                        {/* STEP 2 — INSPECTION & FUEL */}
                         {currentStep === 2 && (
                             <div className="space-y-6">
                                 <div>
@@ -1213,11 +1371,12 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                         Vehicle Inspection & Fuel
                                     </h3>
                                     <p className="mt-1 text-sm text-gray-500">
-                                        Record the vehicle's condition and intake fuel reading.
+                                        {isEdit
+                                            ? "Previously saved inspection and intake fuel details."
+                                            : "Record the vehicle's condition and intake fuel reading."}
                                     </p>
                                 </div>
 
-                                {/* Condition notes */}
                                 <div>
                                     <label className={labelClass}>
                                         Condition Notes
@@ -1225,6 +1384,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
                                     <textarea
                                         value={condition}
+                                        readOnly={isEdit}
                                         onChange={(event) =>
                                             setCondition(event.target.value)
                                         }
@@ -1234,45 +1394,88 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                     />
                                 </div>
 
-                                {/* Damage inspection */}
                                 {vehicleType ? (
-                                    <VehicleDamageInspection
-                                        vehicleType={vehicleType}
-                                        condition={condition}
-                                        setCondition={setCondition}
-                                        damageMarks= {damageMarks}
-                                        setDamageMarks={setDamageMarks}
-                                    />
+                                    <div
+                                        className={
+                                            isEdit ? "pointer-events-none" : ""
+                                        }
+                                    >
+                                        <VehicleDamageInspection
+                                            vehicleType={vehicleType}
+                                            condition={condition}
+                                            setCondition={setCondition}
+                                            damageMarks={damageMarks}
+                                            setDamageMarks={setDamageMarks}
+                                        />
+                                    </div>
                                 ) : (
                                     <div className="rounded-xl border border-dashed border-gray-300 p-4 text-sm text-gray-500">
-                                        Select a vehicle in Step 1 to load its damage inspection.
+                                        {isEdit
+                                            ? "Vehicle details are unavailable, so the inspection model cannot be displayed."
+                                            : "Select a vehicle in Step 1 to load its damage inspection."}
                                     </div>
                                 )}
 
-                                {/* Fuel reading — create only */}
-                                {!isEdit && (
-                                    <div className="space-y-4 border-t pt-5">
-                                        <div>
-                                            <h3 className="text-lg font-semibold text-gray-900">
-                                                Fuel Reading
-                                            </h3>
-                                            <p className="mt-1 text-sm text-gray-500">
-                                                Record the fuel level when the vehicle is received.
-                                            </p>
-                                        </div>
+                                {/* Fuel reading: editable on create, read-only on edit */}
+                                <div className="space-y-4 border-t pt-5">
+                                    <div>
+                                        <h3 className="text-lg font-semibold text-gray-900">
+                                            Fuel Reading
+                                        </h3>
+                                        <p className="mt-1 text-sm text-gray-500">
+                                            {isEdit
+                                                ? "Saved fuel reading at vehicle intake."
+                                                : "Record the fuel level when the vehicle is received."}
+                                        </p>
+                                    </div>
 
+                                    <div>
+                                        <label className={labelClass}>
+                                            Recording Method
+                                        </label>
+
+                                        <select
+                                            value={fuelMethod}
+                                            disabled={isEdit}
+                                            onChange={(event) => {
+                                                setFuelMethod(event.target.value);
+                                                setMeterStatus("");
+                                                setFuelLevel("");
+                                                setReserveStatus("");
+                                                setFuelPhoto(null);
+
+                                                if (fuelPhotoInputRef.current) {
+                                                    fuelPhotoInputRef.current.value = "";
+                                                }
+                                            }}
+                                            className={inputClass}
+                                        >
+                                            <option value="">
+                                                {isEdit
+                                                    ? "No saved method"
+                                                    : "Select method"}
+                                            </option>
+                                            <option value="METER">
+                                                Meter
+                                            </option>
+                                            <option value="RESERVE">
+                                                Reserve
+                                            </option>
+                                        </select>
+                                    </div>
+
+                                    {fuelMethod === "METER" && (
                                         <div>
                                             <label className={labelClass}>
-                                                Recording Method
+                                                Meter Status
                                             </label>
 
                                             <select
-                                                value={fuelMethod}
+                                                value={meterStatus}
+                                                disabled={isEdit}
                                                 onChange={(event) => {
-                                                    setFuelMethod(event.target.value);
-                                                    setMeterStatus("");
+                                                    setMeterStatus(event.target.value);
                                                     setFuelLevel("");
-                                                    setReserveStatus("");
                                                     setFuelPhoto(null);
 
                                                     if (fuelPhotoInputRef.current) {
@@ -1282,79 +1485,48 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                                 className={inputClass}
                                             >
                                                 <option value="">
-                                                    Select method
+                                                    Select meter status
                                                 </option>
-                                                <option value="METER">
-                                                    Meter
+                                                <option value="WORKING">
+                                                    Working
                                                 </option>
-                                                <option value="RESERVE">
-                                                    Reserve
+                                                <option value="FAULTY">
+                                                    Faulty
+                                                </option>
+                                                <option value="UNAVAILABLE">
+                                                    Unavailable
+                                                </option>
+                                                <option value="NOT_APPLICABLE">
+                                                    Not applicable
                                                 </option>
                                             </select>
                                         </div>
+                                    )}
 
-                                        {fuelMethod === "METER" && (
-                                            <div>
-                                                <label className={labelClass}>
-                                                    Meter Status
-                                                </label>
+                                    {fuelMethod === "METER" &&
+                                        (meterStatus === "WORKING" ||
+                                            meterStatus === "FAULTY") && (
+                                            <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                                                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                                    <label className="text-sm font-semibold text-gray-700">
+                                                        Fuel Level
+                                                    </label>
 
-                                                <select
-                                                    value={meterStatus}
-                                                    onChange={(event) => {
-                                                        setMeterStatus(event.target.value);
-                                                        setFuelLevel("");
-                                                        setFuelPhoto(null);
+                                                    <span className="text-xs text-gray-500">
+                                                        {meterStatus === "WORKING"
+                                                            ? "Meter reading"
+                                                            : "Visual estimate"}
+                                                    </span>
+                                                </div>
 
-                                                        if (fuelPhotoInputRef.current) {
-                                                            fuelPhotoInputRef.current.value = "";
-                                                        }
-                                                    }}
-                                                    className={inputClass}
-                                                >
-                                                    <option value="">
-                                                        Select meter status
-                                                    </option>
-                                                    <option value="WORKING">
-                                                        Working
-                                                    </option>
-                                                    <option value="FAULTY">
-                                                        Faulty
-                                                    </option>
-                                                    <option value="UNAVAILABLE">
-                                                        Unavailable
-                                                    </option>
-                                                    <option value="NOT_APPLICABLE">
-                                                        Not applicable
-                                                    </option>
-                                                </select>
-                                            </div>
-                                        )}
+                                                <FuelGauge
+                                                    value={fuelLevel}
+                                                    onChange={setFuelLevel}
+                                                    readOnly={isEdit}
+                                                />
 
-                                        {fuelMethod === "METER" &&
-                                            (
-                                                meterStatus === "WORKING" ||
-                                                meterStatus === "FAULTY"
-                                            ) && (
-                                                <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
-                                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                                                        <label className="text-sm font-semibold text-gray-700">
-                                                            Fuel Level
-                                                        </label>
-
-                                                        <span className="text-xs text-gray-500">
-                                                            {meterStatus === "WORKING"
-                                                                ? "Meter reading"
-                                                                : "Visual estimate"}
-                                                        </span>
-                                                    </div>
-
-                                                    <FuelGauge
-                                                        value={fuelLevel}
-                                                        onChange={setFuelLevel}
-                                                    />
-
-                                                    {meterStatus === "WORKING" && (
+                                                {!isEdit &&
+                                                    meterStatus === "WORKING" && (
                                                         <div className="mt-4">
                                                             <input
                                                                 ref={fuelPhotoInputRef}
@@ -1362,7 +1534,9 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                                                 accept="image/*"
                                                                 capture="environment"
                                                                 className="hidden"
-                                                                onChange={handleAnalyzeFuelImage}
+                                                                onChange={
+                                                                    handleAnalyzeFuelImage
+                                                                }
                                                             />
 
                                                             <button
@@ -1377,8 +1551,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                                                 {isAnalyzingImage
                                                                     ? "Analyzing Image..."
                                                                     : fuelPhoto
-                                                                        ? "Change Dashboard Photo"
-                                                                        : "Capture Dashboard Photo"}
+                                                                      ? "Change Dashboard Photo"
+                                                                      : "Capture Dashboard Photo"}
                                                             </button>
 
                                                             {fuelPhotoPreview && (
@@ -1410,42 +1584,46 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                                             )}
                                                         </div>
                                                     )}
-                                                </div>
-                                            )}
-
-                                        {fuelMethod === "RESERVE" && (
-                                            <div>
-                                                <label className={labelClass}>
-                                                    Reserve Status
-                                                </label>
-
-                                                <select
-                                                    value={reserveStatus}
-                                                    onChange={(event) =>
-                                                        setReserveStatus(event.target.value)
-                                                    }
-                                                    className={inputClass}
-                                                >
-                                                    <option value="">
-                                                        Select reserve status
-                                                    </option>
-                                                    <option value="IN_RESERVE">
-                                                        ON
-                                                    </option>
-                                                    <option value="NOT_IN_RESERVE">
-                                                        OFF
-                                                    </option>
-                                                </select>
                                             </div>
                                         )}
-                                    </div>
-                                )}
+
+                                    {fuelMethod === "RESERVE" && (
+                                        <div>
+                                            <label className={labelClass}>
+                                                Reserve Status
+                                            </label>
+
+                                            <select
+                                                value={reserveStatus}
+                                                disabled={isEdit}
+                                                onChange={(event) =>
+                                                    setReserveStatus(event.target.value)
+                                                }
+                                                className={inputClass}
+                                            >
+                                                <option value="">
+                                                    Select reserve status
+                                                </option>
+                                                <option value="IN_RESERVE">
+                                                    ON
+                                                </option>
+                                                <option value="NOT_IN_RESERVE">
+                                                    OFF
+                                                </option>
+                                            </select>
+                                        </div>
+                                    )}
+
+                                    {isEdit && !fuelMethod && (
+                                        <p className="rounded-xl border border-dashed border-gray-300 p-3 text-sm text-gray-500">
+                                            No saved fuel reading was returned for this Job Card.
+                                        </p>
+                                    )}
+                                </div>
                             </div>
                         )}
 
-                        {/* =================================================
-                            STEP 3 — SERVICES & PARTS
-                        ================================================== */}
+                        {/* STEP 3 — SERVICES & PARTS */}
                         {currentStep === 3 && (
                             <div className="space-y-6">
                                 <div>
@@ -1514,7 +1692,10 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                                             </span>
 
                                                             <span className="shrink-0 text-gray-500">
-                                                                ₹{getServiceCharge(service).toFixed(2)}
+                                                                ₹
+                                                                {getServiceCharge(
+                                                                    service
+                                                                ).toFixed(2)}
                                                             </span>
                                                         </button>
                                                     ))
@@ -1540,7 +1721,9 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
                                                         <p className="text-xs text-gray-400">
                                                             Default: ₹
-                                                            {Number(service.defaultFee || 0).toFixed(2)}
+                                                            {Number(
+                                                                service.defaultFee || 0
+                                                            ).toFixed(2)}
                                                         </p>
                                                     </div>
 
@@ -1642,7 +1825,10 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                                             </span>
 
                                                             <span className="shrink-0 text-gray-500">
-                                                                ₹{getPartPrice(part).toFixed(2)}
+                                                                ₹
+                                                                {getPartPrice(
+                                                                    part
+                                                                ).toFixed(2)}
                                                             </span>
                                                         </button>
                                                     ))
@@ -1668,7 +1854,9 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
                                                         <p className="text-xs text-gray-400">
                                                             Price: ₹
-                                                            {Number(part.price || 0).toFixed(2)}
+                                                            {Number(
+                                                                part.price || 0
+                                                            ).toFixed(2)}
                                                         </p>
                                                     </div>
 
@@ -1776,9 +1964,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                             </div>
                         )}
 
-                        {/* =================================================
-                            STEP 4 — REVIEW
-                        ================================================== */}
+                        {/* STEP 4 — REVIEW */}
                         {currentStep === 4 && (
                             <div className="space-y-5">
                                 <div>
@@ -1797,13 +1983,15 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                             Customer & Vehicle
                                         </h4>
 
-                                        <button
-                                            type="button"
-                                            onClick={() => setCurrentStep(1)}
-                                            className="text-sm font-medium text-blue-600"
-                                        >
-                                            Edit
-                                        </button>
+                                        {!isEdit && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setCurrentStep(1)}
+                                                className="text-sm font-medium text-blue-600"
+                                            >
+                                                Edit
+                                            </button>
+                                        )}
                                     </div>
 
                                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1852,28 +2040,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                             Condition Notes
                                         </h4>
 
-                                        <button
-                                            type="button"
-                                            onClick={() => setCurrentStep(2)}
-                                            className="text-sm font-medium text-blue-600"
-                                        >
-                                            Edit
-                                        </button>
-                                    </div>
-
-                                    <p className="whitespace-pre-wrap wrap-break-word text-sm text-gray-700">
-                                        {condition || "No condition notes entered."}
-                                    </p>
-                                </section>
-
-                                {/* Fuel */}
-                                {!isEdit && (
-                                    <section className="rounded-xl border border-gray-200 p-4">
-                                        <div className="mb-3 flex items-center justify-between">
-                                            <h4 className="font-semibold text-gray-800">
-                                                Fuel Reading
-                                            </h4>
-
+                                        {!isEdit && (
                                             <button
                                                 type="button"
                                                 onClick={() => setCurrentStep(2)}
@@ -1881,60 +2048,97 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                             >
                                                 Edit
                                             </button>
-                                        </div>
+                                        )}
+                                    </div>
 
-                                        <div className="space-y-2 text-sm">
-                                            <p>
-                                                <span className="text-gray-500">
-                                                    Method:{" "}
-                                                </span>
-                                                <span className="font-medium text-gray-800">
-                                                    {fuelMethod || "-"}
-                                                </span>
-                                            </p>
+                                    <p className="whitespace-pre-wrap wrap-break-word text-sm text-gray-700">
+                                        {condition ||
+                                            "No condition notes entered."}
+                                    </p>
 
-                                            {fuelMethod === "METER" && (
-                                                <>
-                                                    <p>
-                                                        <span className="text-gray-500">
-                                                            Meter status:{" "}
-                                                        </span>
-                                                        <span className="font-medium text-gray-800">
-                                                            {meterStatus || "-"}
-                                                        </span>
-                                                    </p>
+                                    <p className="mt-3 text-xs text-gray-500">
+                                        Saved damage marks: {damageMarks.length}
+                                    </p>
+                                </section>
 
-                                                    {(meterStatus === "WORKING" ||
-                                                        meterStatus === "FAULTY") && (
-                                                            <p>
-                                                                <span className="text-gray-500">
-                                                                    Fuel level:{" "}
-                                                                </span>
-                                                                <span className="font-medium text-gray-800">
-                                                                    {fuelLevel}%
-                                                                </span>
-                                                            </p>
-                                                        )}
-                                                </>
-                                            )}
+                                {/* Fuel */}
+                                <section className="rounded-xl border border-gray-200 p-4">
+                                    <div className="mb-3 flex items-center justify-between">
+                                        <h4 className="font-semibold text-gray-800">
+                                            Fuel Reading
+                                        </h4>
 
-                                            {fuelMethod === "RESERVE" && (
+                                        {!isEdit && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setCurrentStep(2)}
+                                                className="text-sm font-medium text-blue-600"
+                                            >
+                                                Edit
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    <div className="space-y-2 text-sm">
+                                        <p>
+                                            <span className="text-gray-500">
+                                                Method:{" "}
+                                            </span>
+                                            <span className="font-medium text-gray-800">
+                                                {displayFuelMethod}
+                                            </span>
+                                        </p>
+
+                                        {fuelMethod === "METER" && (
+                                            <>
                                                 <p>
                                                     <span className="text-gray-500">
-                                                        Reserve status:{" "}
+                                                        Meter status:{" "}
                                                     </span>
                                                     <span className="font-medium text-gray-800">
-                                                        {reserveStatus === "IN_RESERVE"
-                                                            ? "ON"
-                                                            : reserveStatus === "NOT_IN_RESERVE"
-                                                                ? "OFF"
-                                                                : "-"}
+                                                        {meterStatus || "-"}
                                                     </span>
                                                 </p>
-                                            )}
-                                        </div>
-                                    </section>
-                                )}
+
+                                                {(meterStatus === "WORKING" ||
+                                                    meterStatus === "FAULTY") && (
+                                                    <p>
+                                                        <span className="text-gray-500">
+                                                            Fuel level:{" "}
+                                                        </span>
+                                                        <span className="font-medium text-gray-800">
+                                                            {fuelLevel !== ""
+                                                                ? `${fuelLevel}%`
+                                                                : "-"}
+                                                        </span>
+                                                    </p>
+                                                )}
+                                            </>
+                                        )}
+
+                                        {fuelMethod === "RESERVE" && (
+                                            <p>
+                                                <span className="text-gray-500">
+                                                    Reserve status:{" "}
+                                                </span>
+                                                <span className="font-medium text-gray-800">
+                                                    {reserveStatus === "IN_RESERVE"
+                                                        ? "ON"
+                                                        : reserveStatus ===
+                                                            "NOT_IN_RESERVE"
+                                                          ? "OFF"
+                                                          : "-"}
+                                                </span>
+                                            </p>
+                                        )}
+
+                                        {!fuelMethod && (
+                                            <p className="text-gray-500">
+                                                No fuel reading available.
+                                            </p>
+                                        )}
+                                    </div>
+                                </section>
 
                                 {/* Services */}
                                 <section className="rounded-xl border border-gray-200 p-4">
@@ -1958,20 +2162,25 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                         </p>
                                     ) : (
                                         <div className="space-y-2">
-                                            {selectedServices.map((service, index) => (
-                                                <div
-                                                    key={`${service.serviceId}-${index}`}
-                                                    className="flex items-start justify-between gap-3 text-sm"
-                                                >
-                                                    <span className="min-w-0 wrap-break-word text-gray-700">
-                                                        {service.serviceName}
-                                                    </span>
+                                            {selectedServices.map(
+                                                (service, index) => (
+                                                    <div
+                                                        key={`${service.serviceId}-${index}`}
+                                                        className="flex items-start justify-between gap-3 text-sm"
+                                                    >
+                                                        <span className="min-w-0 wrap-break-word text-gray-700">
+                                                            {service.serviceName}
+                                                        </span>
 
-                                                    <span className="shrink-0 font-medium text-gray-800">
-                                                        ₹{Number(service.labourFee || 0).toFixed(2)}
-                                                    </span>
-                                                </div>
-                                            ))}
+                                                        <span className="shrink-0 font-medium text-gray-800">
+                                                            ₹
+                                                            {Number(
+                                                                service.labourFee || 0
+                                                            ).toFixed(2)}
+                                                        </span>
+                                                    </div>
+                                                )
+                                            )}
                                         </div>
                                     )}
                                 </section>
@@ -2010,7 +2219,9 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
                                                         <p className="text-xs text-gray-500">
                                                             {part.quantity} × ₹
-                                                            {Number(part.priceUsed || 0).toFixed(2)}
+                                                            {Number(
+                                                                part.priceUsed || 0
+                                                            ).toFixed(2)}
                                                         </p>
                                                     </div>
 
@@ -2072,7 +2283,6 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                 </button>
                             )}
 
-
                             {currentStep < WIZARD_STEPS.length ? (
                                 <button
                                     key="continue-button"
@@ -2095,11 +2305,10 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                     {isSaving
                                         ? "Saving..."
                                         : isEdit
-                                            ? "Update Job Card"
-                                            : "Create Job Card"}
+                                          ? "Update Job Card"
+                                          : "Create Job Card"}
                                 </button>
                             )}
-
                         </div>
                     </div>
                 </form>
