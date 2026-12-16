@@ -46,14 +46,12 @@ const MOTORCYCLE_PARTS = {
         "Right Indicator",
         "Rear Panel",
     ],
-
     LEFT: [
         "Left Side Panel",
         "Rear Panel",
         "Exhaust",
         "Fuel Tank",
     ],
-
     RIGHT: [
         "Right Side Panel",
         "Rear Panel",
@@ -71,21 +69,18 @@ const SCOOTER_PARTS = {
         "Front Tyre",
         "Front Mudguard",
     ],
-
     REAR: [
         "Rear Tyre",
         "Left Indicator",
         "Right Indicator",
         "Rear Panel",
     ],
-
     LEFT: [
         "Left Side Panel",
         "Rear Panel",
         "Floorboard",
         "Exhaust",
     ],
-
     RIGHT: [
         "Right Side Panel",
         "Floorboard",
@@ -167,21 +162,18 @@ const MOTORCYCLE_HOTSPOTS = {
         ["Right Mirror", [0.32, 1.2, 0.48], [0.16, 0.18, 0.18]],
         ["Handlebar", [0, 1.13, 0.43], [0.65, 0.12, 0.16]],
     ],
-
     REAR: [
         ["Rear Tyre", [0, 0.31, -0.72], [0.3, 0.58, 0.3]],
         ["Left Indicator", [-0.27, 0.82, -0.88], [0.13, 0.12, 0.13]],
         ["Right Indicator", [0.27, 0.82, -0.88], [0.13, 0.12, 0.13]],
         ["Rear Panel", [0, 0.83, -0.91], [0.42, 0.3, 0.18]],
     ],
-
     LEFT: [
         ["Left Side Panel", [-0.22, 0.62, -0.4], [0.16, 0.34, 0.42]],
         ["Rear Panel", [-0.2, 0.78, -0.72], [0.16, 0.3, 0.3]],
         ["Exhaust", [-0.23, 0.4, -0.48], [0.16, 0.2, 0.65]],
         ["Fuel Tank", [-0.2, 0.83, 0.02], [0.16, 0.38, 0.55]],
     ],
-
     RIGHT: [
         ["Right Side Panel", [0.22, 0.62, -0.4], [0.16, 0.34, 0.42]],
         ["Rear Panel", [0.2, 0.78, -0.72], [0.16, 0.3, 0.3]],
@@ -199,21 +191,18 @@ const SCOOTER_HOTSPOTS = {
         ["Front Tyre", [0, 0.23, 0.65], [0.28, 0.42, 0.28]],
         ["Front Mudguard", [0, 0.46, 0.66], [0.38, 0.12, 0.3]],
     ],
-
     REAR: [
         ["Rear Tyre", [0, 0.23, -0.65], [0.28, 0.42, 0.28]],
         ["Left Indicator", [-0.27, 0.73, -0.87], [0.12, 0.12, 0.1]],
         ["Right Indicator", [0.27, 0.73, -0.87], [0.12, 0.12, 0.1]],
         ["Rear Panel", [0, 0.68, -0.64], [0.42, 0.38, 0.35]],
     ],
-
     LEFT: [
         ["Left Side Panel", [-0.22, 0.62, -0.43], [0.14, 0.42, 0.45]],
         ["Rear Panel", [-0.2, 0.68, -0.64], [0.15, 0.38, 0.35]],
         ["Floorboard", [-0.2, 0.39, -0.02], [0.16, 0.13, 0.55]],
         ["Exhaust", [-0.23, 0.4, -0.48], [0.16, 0.2, 0.65]],
     ],
-
     RIGHT: [
         ["Right Side Panel", [0.22, 0.62, -0.43], [0.14, 0.42, 0.45]],
         ["Floorboard", [0.2, 0.39, -0.02], [0.16, 0.13, 0.55]],
@@ -327,6 +316,14 @@ function DamageMark({ mark, groupRef }) {
     useEffect(() => {
         if (!meshRef.current || !groupRef.current) return;
 
+        if (
+            !mark?.meshPath ||
+            !Array.isArray(mark.meshPosition) ||
+            mark.meshPosition.length !== 3
+        ) {
+            return;
+        }
+
         const targetMesh = findMeshByPath(
             groupRef.current,
             mark.meshPath
@@ -337,8 +334,13 @@ function DamageMark({ mark, groupRef }) {
         const localPoint = new Vector3(...mark.meshPosition);
 
         const localNormal = new Vector3(
-            ...(mark.meshNormal || [0, 1, 0])
+            ...(Array.isArray(mark.meshNormal)
+                ? mark.meshNormal
+                : [0, 1, 0])
         ).normalize();
+
+        targetMesh.updateWorldMatrix(true, false);
+        groupRef.current.updateWorldMatrix(true, false);
 
         const worldPoint = targetMesh.localToWorld(
             localPoint.clone()
@@ -395,14 +397,24 @@ function VehicleModel({
     onAddDamageMark,
     damage,
     vehicleType,
+    readOnly = false,
 }) {
     const groupRef = useRef();
 
     const visibleHotspots = hotspots[view] || [];
-    const markingEnabled = Boolean(selectedPart && damage);
+
+    const markingEnabled =
+        !readOnly && Boolean(selectedPart && damage);
 
     const handleDamageClick = (event, mesh) => {
-        if (!groupRef.current || !selectedPart || !damage) return;
+        if (
+            readOnly ||
+            !groupRef.current ||
+            !selectedPart ||
+            !damage
+        ) {
+            return;
+        }
 
         const meshPosition = mesh.worldToLocal(
             event.point.clone()
@@ -441,6 +453,15 @@ function VehicleModel({
         (mark) => mark.vehicleType === vehicleType
     );
 
+    // Only marks with saved mesh coordinates can be positioned
+    // precisely on the 3D model.
+    const positionableMarks = visibleMarks.filter(
+        (mark) =>
+            mark.meshPath &&
+            Array.isArray(mark.meshPosition) &&
+            mark.meshPosition.length === 3
+    );
+
     return (
         <group ref={groupRef} scale={1.12}>
             <VehicleGLB
@@ -449,24 +470,29 @@ function VehicleModel({
                 onDamageClick={handleDamageClick}
             />
 
-            {/* Remount hotspots when switching selection/marking modes */}
-            <group
-                key={`${view}-${markingEnabled ? "marking" : "selecting"}`}
-            >
-                {visibleHotspots.map(([name, position, size], index) => (
-                    <InspectionHotspot
-                        key={`${view}-${name}-${index}`}
-                        name={name}
-                        position={position}
-                        size={size}
-                        selectedPart={selectedPart}
-                        onSelect={onSelect}
-                        markingEnabled={markingEnabled}
-                    />
-                ))}
-            </group>
+            {/* Hotspots are hidden in read-only mode. */}
+            {!readOnly && (
+                <group
+                    key={`${view}-${markingEnabled ? "marking" : "selecting"}`}
+                >
+                    {visibleHotspots.map(
+                        ([name, position, size], index) => (
+                            <InspectionHotspot
+                                key={`${view}-${name}-${index}`}
+                                name={name}
+                                position={position}
+                                size={size}
+                                selectedPart={selectedPart}
+                                onSelect={onSelect}
+                                markingEnabled={markingEnabled}
+                            />
+                        )
+                    )}
+                </group>
+            )}
 
-            {visibleMarks.map((mark, index) => (
+            {/* Existing saved damage marks remain visible. */}
+            {positionableMarks.map((mark, index) => (
                 <DamageMark
                     key={mark.id || index}
                     mark={mark}
@@ -512,6 +538,7 @@ export default function VehicleDamageInspection({
     setCondition,
     damageMarks = [],
     setDamageMarks,
+    readOnly = false,
 }) {
     const [view, setView] = useState("LEFT");
     const [selectedPart, setSelectedPart] = useState("");
@@ -519,7 +546,16 @@ export default function VehicleDamageInspection({
 
     if (!vehicleType) return null;
 
-    const isMotorcycle = vehicleType === "MOTORCYCLE";
+    const normalizedVehicleType =
+        String(vehicleType).toUpperCase();
+
+    const isMotorcycle =
+        normalizedVehicleType === "MOTORCYCLE";
+
+    const isScooter =
+        normalizedVehicleType === "SCOOTER";
+
+    if (!isMotorcycle && !isScooter) return null;
 
     const parts = isMotorcycle
         ? MOTORCYCLE_PARTS
@@ -528,7 +564,7 @@ export default function VehicleDamageInspection({
     const currentParts = parts[view] || [];
 
     const addDamageMark = (mark) => {
-        if (!setDamageMarks) return;
+        if (readOnly || !setDamageMarks) return;
 
         setDamageMarks((previous = []) => [
             ...previous,
@@ -536,13 +572,12 @@ export default function VehicleDamageInspection({
         ]);
     };
 
-    // Undo only the most recently added mark for this vehicle type.
     const undoLastDamageMark = () => {
-        if (!setDamageMarks) return;
+        if (readOnly || !setDamageMarks) return;
 
         setDamageMarks((previous = []) => {
             const lastIndex = previous.findLastIndex(
-                (mark) => mark.vehicleType === vehicleType
+                (mark) => mark.vehicleType === normalizedVehicleType
             );
 
             if (lastIndex === -1) return previous;
@@ -554,12 +589,20 @@ export default function VehicleDamageInspection({
     };
 
     const clearSelection = () => {
+        if (readOnly) return;
+
         setSelectedPart("");
         setDamage("");
     };
 
     const selectDamage = (damageType) => {
-        if (!selectedPart || !setCondition) return;
+        if (
+            readOnly ||
+            !selectedPart ||
+            !setCondition
+        ) {
+            return;
+        }
 
         const line = `${selectedPart} - ${damageType}`;
 
@@ -582,12 +625,24 @@ export default function VehicleDamageInspection({
 
     const changeView = (nextView) => {
         setView(nextView);
-        setSelectedPart("");
-        setDamage("");
+
+        if (!readOnly) {
+            setSelectedPart("");
+            setDamage("");
+        }
     };
 
     const currentMarkCount = (damageMarks || []).filter(
-        (mark) => mark.vehicleType === vehicleType
+        (mark) =>
+            mark.vehicleType === normalizedVehicleType
+    ).length;
+
+    const marksWithPositions = (damageMarks || []).filter(
+        (mark) =>
+            mark.vehicleType === normalizedVehicleType &&
+            mark.meshPath &&
+            Array.isArray(mark.meshPosition) &&
+            mark.meshPosition.length === 3
     ).length;
 
     return (
@@ -603,7 +658,9 @@ export default function VehicleDamageInspection({
                     </h3>
 
                     <p className="mt-1 text-xs text-slate-400">
-                        Select a view, then choose the damaged vehicle part.
+                        {readOnly
+                            ? "View the recorded vehicle inspection and damage marks."
+                            : "Select a view, then choose the damaged vehicle part."}
                     </p>
                 </div>
 
@@ -620,10 +677,11 @@ export default function VehicleDamageInspection({
                                 key={item}
                                 type="button"
                                 onClick={() => changeView(item)}
-                                className={`rounded-lg px-4 py-2 text-xs font-bold tracking-wide transition ${view === item
-                                    ? "bg-blue-600 text-white shadow-sm"
-                                    : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-blue-50"
-                                    }`}
+                                className={`rounded-lg px-4 py-2 text-xs font-bold tracking-wide transition ${
+                                    view === item
+                                        ? "bg-blue-600 text-white shadow-sm"
+                                        : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-blue-50"
+                                }`}
                             >
                                 {item}
                             </button>
@@ -641,150 +699,216 @@ export default function VehicleDamageInspection({
                                     view={view}
                                     selectedPart={selectedPart}
                                     onSelect={(part) => {
+                                        if (readOnly) return;
+
                                         setSelectedPart(part);
                                         setDamage("");
                                     }}
                                     damageMarks={damageMarks}
                                     onAddDamageMark={addDamageMark}
                                     damage={damage}
+                                    readOnly={readOnly}
                                 />
                             ) : (
                                 <ScooterArtwork
                                     view={view}
                                     selectedPart={selectedPart}
                                     onSelect={(part) => {
+                                        if (readOnly) return;
+
                                         setSelectedPart(part);
                                         setDamage("");
                                     }}
                                     damageMarks={damageMarks}
                                     onAddDamageMark={addDamageMark}
                                     damage={damage}
+                                    readOnly={readOnly}
                                 />
                             )}
                         </div>
 
                         <p className="pointer-events-none absolute bottom-3 text-[11px] text-slate-400">
-                            {selectedPart && damage
-                                ? "Click the exact location on the vehicle to add a mark"
-                                : "Select a highlighted vehicle component"}
+                            {readOnly
+                                ? "Saved damage marks are displayed on the vehicle"
+                                : selectedPart && damage
+                                    ? "Click the exact location on the vehicle to add a mark"
+                                    : "Select a highlighted vehicle component"}
                         </p>
                     </div>
 
-                    <div className="border-t border-slate-200 p-4">
-                        <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
-                            Parts in this view
-                        </p>
+                    {!readOnly && (
+                        <div className="border-t border-slate-200 p-4">
+                            <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
+                                Parts in this view
+                            </p>
 
-                        <div className="flex flex-wrap gap-2">
-                            {currentParts.map((part) => (
-                                <button
-                                    type="button"
-                                    key={part}
-                                    onClick={() => {
-                                        setSelectedPart(part);
-                                        setDamage("");
-                                    }}
-                                    className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${selectedPart === part
-                                        ? "border-blue-600 bg-blue-50 text-blue-700"
-                                        : "border-slate-200 bg-white text-slate-600 hover:border-blue-300"
+                            <div className="flex flex-wrap gap-2">
+                                {currentParts.map((part) => (
+                                    <button
+                                        type="button"
+                                        key={part}
+                                        onClick={() => {
+                                            setSelectedPart(part);
+                                            setDamage("");
+                                        }}
+                                        className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                                            selectedPart === part
+                                                ? "border-blue-600 bg-blue-50 text-blue-700"
+                                                : "border-slate-200 bg-white text-slate-600 hover:border-blue-300"
                                         }`}
-                                >
-                                    {part}
-                                </button>
-                            ))}
+                                    >
+                                        {part}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
-                    </div>
+                    )}
                 </div>
 
                 <aside className="bg-white p-4">
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        Damage details
-                    </p>
-
-                    <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                            Selected component
-                        </p>
-
-                        <p className="mt-1 min-h-6 font-bold text-slate-800">
-                            {selectedPart || "No part selected"}
-                        </p>
-                    </div>
-
-                    {selectedPart && (
-                        <button
-                            type="button"
-                            onClick={clearSelection}
-                            className="mt-2 w-full rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-100"
-                        >
-                            Undo Part Selection
-                        </button>
-                    )}
-
-                    <p className="mb-3 mt-5 text-xs font-semibold text-slate-600">
-                        Select condition
-                    </p>
-
-                    <div className="grid grid-cols-2 gap-2">
-                        {DAMAGE_TYPES.map((type) => (
-                            <button
-                                key={type}
-                                type="button"
-                                disabled={!selectedPart}
-                                onClick={() => selectDamage(type)}
-                                className={`rounded-lg border px-2 py-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${damage === type
-                                    ? "border-blue-600 bg-blue-600 text-white"
-                                    : "border-slate-200 bg-white text-slate-600 hover:border-blue-400 hover:bg-blue-50"
-                                    }`}
-                            >
-                                {type}
-                            </button>
-                        ))}
-                    </div>
-
-                    <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50 p-3">
-                        <p className="text-xs font-bold text-blue-800">
-                            Inspection instructions
-                        </p>
-
-                        <p className="mt-1 text-xs leading-5 text-blue-700">
-                            Select a component and choose its condition.
-                            Then click the exact location on the 3D vehicle
-                            to add a visual damage mark. You can add multiple
-                            marks.
-                        </p>
-                    </div>
-
-                    {selectedPart && damage && (
-                        <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
-                            <p className="text-xs font-semibold text-emerald-700">
-                                Condition recorded in the form
+                    {readOnly ? (
+                        <>
+                            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                                Inspection summary
                             </p>
 
-                            <p className="mt-1 text-sm font-bold text-emerald-900">
-                                {selectedPart} - {damage}
+                            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                    Vehicle type
+                                </p>
+
+                                <p className="mt-1 font-bold text-slate-800">
+                                    {isMotorcycle ? "Motorcycle" : "Scooter"}
+                                </p>
+                            </div>
+
+                            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                    Condition notes
+                                </p>
+
+                                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                                    {condition?.trim()
+                                        ? condition
+                                        : "No condition notes recorded."}
+                                </p>
+                            </div>
+
+                            <div className="mt-3 rounded-xl border border-slate-200 p-3">
+                                <p className="text-xs font-semibold text-slate-600">
+                                    Visual damage marks
+                                </p>
+
+                                <p className="mt-1 text-lg font-bold text-slate-900">
+                                    {currentMarkCount}
+                                </p>
+
+                                <p className="mt-1 text-xs text-slate-500">
+                                    {marksWithPositions} marks have saved 3D positions.
+                                </p>
+                            </div>
+
+                            {currentMarkCount > marksWithPositions && (
+                                <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                                    <p className="text-xs leading-5 text-amber-800">
+                                        Some saved marks do not contain 3D position data and cannot be placed precisely on the model.
+                                    </p>
+                                </div>
+                            )}
+                        </>
+                    ) : (
+                        <>
+                            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                                Damage details
                             </p>
-                        </div>
+
+                            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                    Selected component
+                                </p>
+
+                                <p className="mt-1 min-h-6 font-bold text-slate-800">
+                                    {selectedPart || "No part selected"}
+                                </p>
+                            </div>
+
+                            {selectedPart && (
+                                <button
+                                    type="button"
+                                    onClick={clearSelection}
+                                    className="mt-2 w-full rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-100"
+                                >
+                                    Undo Part Selection
+                                </button>
+                            )}
+
+                            <p className="mb-3 mt-5 text-xs font-semibold text-slate-600">
+                                Select condition
+                            </p>
+
+                            <div className="grid grid-cols-2 gap-2">
+                                {DAMAGE_TYPES.map((type) => (
+                                    <button
+                                        key={type}
+                                        type="button"
+                                        disabled={!selectedPart}
+                                        onClick={() => selectDamage(type)}
+                                        className={`rounded-lg border px-2 py-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                                            damage === type
+                                                ? "border-blue-600 bg-blue-600 text-white"
+                                                : "border-slate-200 bg-white text-slate-600 hover:border-blue-400 hover:bg-blue-50"
+                                        }`}
+                                    >
+                                        {type}
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50 p-3">
+                                <p className="text-xs font-bold text-blue-800">
+                                    Inspection instructions
+                                </p>
+
+                                <p className="mt-1 text-xs leading-5 text-blue-700">
+                                    Select a component and choose its condition.
+                                    Then click the exact location on the 3D vehicle
+                                    to add a visual damage mark. You can add multiple
+                                    marks.
+                                </p>
+                            </div>
+
+                            {selectedPart && damage && (
+                                <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                                    <p className="text-xs font-semibold text-emerald-700">
+                                        Condition recorded in the form
+                                    </p>
+
+                                    <p className="mt-1 text-sm font-bold text-emerald-900">
+                                        {selectedPart} - {damage}
+                                    </p>
+                                </div>
+                            )}
+
+                            <div className="mt-4 rounded-lg border border-slate-200 p-3">
+                                <p className="text-xs font-semibold text-slate-600">
+                                    Visual marks added
+                                </p>
+
+                                <p className="mt-1 text-lg font-bold text-slate-900">
+                                    {currentMarkCount}
+                                </p>
+
+                                <button
+                                    type="button"
+                                    onClick={undoLastDamageMark}
+                                    disabled={currentMarkCount === 0}
+                                    className="mt-3 w-full rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                    Undo Last Mark
+                                </button>
+                            </div>
+                        </>
                     )}
-
-                    <div className="mt-4 rounded-lg border border-slate-200 p-3">
-                        <p className="text-xs font-semibold text-slate-600">
-                            Visual marks added
-                        </p>
-
-                        <p className="mt-1 text-lg font-bold text-slate-900">
-                            {currentMarkCount}
-                        </p>
-
-                        <button
-                            type="button"
-                            onClick={undoLastDamageMark}
-                            disabled={currentMarkCount === 0}
-                            className="mt-3 w-full rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                            Undo Last Mark
-                        </button>
-                    </div>
                 </aside>
             </div>
         </section>

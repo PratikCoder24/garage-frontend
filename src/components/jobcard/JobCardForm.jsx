@@ -159,31 +159,30 @@ const FuelGauge = ({ value, onChange, readOnly = false }) => {
 
             <svg
                 viewBox="0 0 110 150"
-                className={`h-36 w-28 touch-none ${
-                    readOnly ? "cursor-default" : "cursor-pointer"
-                }`}
+                className={`h-36 w-28 touch-none ${readOnly ? "cursor-default" : "cursor-pointer"
+                    }`}
                 onPointerDown={
                     readOnly
                         ? undefined
                         : (event) => {
-                              event.currentTarget.setPointerCapture(
-                                  event.pointerId
-                              );
-                              updateFuel(event);
-                          }
+                            event.currentTarget.setPointerCapture(
+                                event.pointerId
+                            );
+                            updateFuel(event);
+                        }
                 }
                 onPointerMove={
                     readOnly
                         ? undefined
                         : (event) => {
-                              if (
-                                  event.currentTarget.hasPointerCapture(
-                                      event.pointerId
-                                  )
-                              ) {
-                                  updateFuel(event);
-                              }
-                          }
+                            if (
+                                event.currentTarget.hasPointerCapture(
+                                    event.pointerId
+                                )
+                            ) {
+                                updateFuel(event);
+                            }
+                        }
                 }
             >
                 <path
@@ -200,9 +199,8 @@ const FuelGauge = ({ value, onChange, readOnly = false }) => {
                     stroke="#16A34A"
                     strokeWidth="10"
                     strokeLinecap="round"
-                    strokeDasharray={`${
-                        (percentage / 100) * circumference
-                    } ${circumference}`}
+                    strokeDasharray={`${(percentage / 100) * circumference
+                        } ${circumference}`}
                 />
 
                 <circle
@@ -262,11 +260,10 @@ const StepIndicator = ({ currentStep }) => (
                 return (
                     <div
                         key={step}
-                        className={`h-1.5 flex-1 rounded-full ${
-                            isComplete || isCurrent
+                        className={`h-1.5 flex-1 rounded-full ${isComplete || isCurrent
                                 ? "bg-blue-600"
                                 : "bg-gray-200"
-                        }`}
+                            }`}
                     />
                 );
             })}
@@ -279,13 +276,12 @@ const StepIndicator = ({ currentStep }) => (
                 return (
                     <p
                         key={step}
-                        className={`text-center text-xs ${
-                            stepNumber === currentStep
+                        className={`text-center text-xs ${stepNumber === currentStep
                                 ? "font-semibold text-blue-600"
                                 : stepNumber < currentStep
-                                  ? "font-medium text-gray-700"
-                                  : "text-gray-400"
-                        }`}
+                                    ? "font-medium text-gray-700"
+                                    : "text-gray-400"
+                            }`}
                     >
                         {step}
                     </p>
@@ -352,6 +348,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
     const [fuelMethod, setFuelMethod] = useState("");
     const [fuelLevel, setFuelLevel] = useState("");
+    const [fuelReadingResponse, setFuelReadingResponse] = useState(null);
     const [meterStatus, setMeterStatus] = useState("");
     const [reserveStatus, setReserveStatus] = useState("");
 
@@ -381,19 +378,22 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             try {
                 dispatch(clearSelectedJobCard());
 
+                // Load the saved Job Card before hydrating the form.
                 await dispatch(fetchJobCardById(jobCardId)).unwrap();
 
+                const fuelResult = await dispatch(
+                    getFuelReadingByJobCardId(jobCardId)
+                ).unwrap();
+
                 if (!cancelled) {
-                    await dispatch(
-                        getFuelReadingByJobCardId(jobCardId)
-                    ).unwrap();
+                    setFuelReadingResponse(fuelResult);
                 }
             } catch (error) {
                 if (!cancelled) {
                     toast.error(
                         error?.message ||
-                            error ||
-                            "Failed to load Job Card details."
+                        error ||
+                        "Failed to load Job Card details."
                     );
                 }
             }
@@ -441,6 +441,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
         setFuelPhoto(null);
         setFuelPhotoPreview("");
+        setFuelReadingResponse(null);
 
         if (fuelPhotoInputRef.current) {
             fuelPhotoInputRef.current.value = "";
@@ -454,8 +455,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
         setCondition(
             selectedJobCard.conditionNotes ??
-                selectedJobCard.condition ??
-                ""
+            selectedJobCard.condition ??
+            ""
         );
 
         setDamageMarks(selectedJobCard.damageMarks ?? []);
@@ -493,8 +494,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
         setVehicleSearch(
             selectedJobCard.vehicleNumber ??
-                selectedJobCard.vehicle?.vehicleNumber ??
-                (vehicle ? getVehicleNumber(vehicle) : "")
+            selectedJobCard.vehicle?.vehicleNumber ??
+            (vehicle ? getVehicleNumber(vehicle) : "")
         );
 
         if (linkedCustomerId != null) {
@@ -503,8 +504,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
         setCustomerSearch(
             selectedJobCard.customerName ??
-                selectedJobCard.customer?.name ??
-                (customer ? getCustomerName(customer) : "")
+            selectedJobCard.customer?.name ??
+            (customer ? getCustomerName(customer) : "")
         );
 
         setSelectedServices(
@@ -532,7 +533,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
         /* Hydrate separately fetched fuel reading */
         const reading = getFuelReadingRecord(
-            selectedJobCard.fuelReadings
+            fuelReadingResponse ?? selectedJobCard.fuelReadings
         );
 
         if (reading) {
@@ -556,13 +557,13 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             );
             setMeterStatus(
                 reading.meterStatus ??
-                    reading.fuelMeterStatus ??
-                    ""
+                reading.fuelMeterStatus ??
+                ""
             );
             setReserveStatus(
                 reading.reserveStatus ??
-                    reading.fuelReserveStatus ??
-                    ""
+                reading.fuelReserveStatus ??
+                ""
             );
         }
     }, [
@@ -571,6 +572,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         selectedJobCard,
         vehicles,
         customers,
+        fuelReadingResponse,
     ]);
 
     /* ---------- Fuel photo preview ---------- */
@@ -624,8 +626,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         } catch (error) {
             toast.error(
                 error?.message ||
-                    error ||
-                    "Failed to analyze fuel image."
+                error ||
+                "Failed to analyze fuel image."
             );
         } finally {
             setIsAnalyzingImage(false);
@@ -726,7 +728,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         (total, item) =>
             total +
             Number(item.quantity || 0) *
-                Number(item.priceUsed || 0),
+            Number(item.priceUsed || 0),
         0
     );
 
@@ -842,9 +844,9 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             previous.map((item, i) =>
                 i === index
                     ? {
-                          ...item,
-                          labourFee: value === "" ? "" : Number(value),
-                      }
+                        ...item,
+                        labourFee: value === "" ? "" : Number(value),
+                    }
                     : item
             )
         );
@@ -855,9 +857,9 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             previous.map((item, i) =>
                 i === index
                     ? {
-                          ...item,
-                          quantity: value === "" ? "" : Number(value),
-                      }
+                        ...item,
+                        quantity: value === "" ? "" : Number(value),
+                    }
                     : item
             )
         );
@@ -868,9 +870,9 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
             previous.map((item, i) =>
                 i === index
                     ? {
-                          ...item,
-                          priceUsed: value === "" ? "" : Number(value),
-                      }
+                        ...item,
+                        priceUsed: value === "" ? "" : Number(value),
+                    }
                     : item
             )
         );
@@ -1070,7 +1072,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                     vehicleId: Number(vehicleId),
                     condition: condition.trim(),
                     deliveryDate: deliveryDate || null,
-                    damageMarks,
+                    damageMarks : JSON.stringify(damageMarks || []),
                 };
 
                 const result = await dispatch(
@@ -1109,8 +1111,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         } catch (error) {
             toast.error(
                 error?.message ||
-                    error ||
-                    "Failed to save job card."
+                error ||
+                "Failed to save job card."
             );
         }
     };
@@ -1135,8 +1137,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
         fuelMethod === "METER"
             ? "Meter"
             : fuelMethod === "RESERVE"
-              ? "Reserve"
-              : fuelMethod || "-";
+                ? "Reserve"
+                : fuelMethod || "-";
 
     /* ---------- Render ---------- */
 
@@ -1201,7 +1203,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                     <input
                                         type="text"
                                         value={customerSearch}
-                                        readOnly={isEdit}
+                                        disabled={isEdit}
                                         onChange={(e) => {
                                             setCustomerSearch(e.target.value);
                                             setCustomerId("");
@@ -1270,13 +1272,12 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                     <input
                                         type="text"
                                         value={vehicleSearch}
-                                        readOnly={isEdit}
                                         onChange={(e) => {
                                             setVehicleSearch(e.target.value);
                                             setVehicleId("");
                                             setShowVehicleOptions(
                                                 Boolean(customerId) &&
-                                                    e.target.value.trim().length > 0
+                                                e.target.value.trim().length > 0
                                             );
                                         }}
                                         onFocus={() => {
@@ -1290,7 +1291,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                             }
                                         }}
                                         placeholder="Vehicle registration number"
-                                        disabled={!isEdit && !customerId}
+                                        disabled={isEdit || !customerId}
                                         className={inputClass}
                                         autoComplete="off"
                                     />
@@ -1353,7 +1354,7 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                     <input
                                         type="date"
                                         value={deliveryDate}
-                                        readOnly={isEdit}
+                                        disabled={isEdit}
                                         onChange={(event) =>
                                             setDeliveryDate(event.target.value)
                                         }
@@ -1551,8 +1552,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                                                 {isAnalyzingImage
                                                                     ? "Analyzing Image..."
                                                                     : fuelPhoto
-                                                                      ? "Change Dashboard Photo"
-                                                                      : "Capture Dashboard Photo"}
+                                                                        ? "Change Dashboard Photo"
+                                                                        : "Capture Dashboard Photo"}
                                                             </button>
 
                                                             {fuelPhotoPreview && (
@@ -2102,17 +2103,17 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
 
                                                 {(meterStatus === "WORKING" ||
                                                     meterStatus === "FAULTY") && (
-                                                    <p>
-                                                        <span className="text-gray-500">
-                                                            Fuel level:{" "}
-                                                        </span>
-                                                        <span className="font-medium text-gray-800">
-                                                            {fuelLevel !== ""
-                                                                ? `${fuelLevel}%`
-                                                                : "-"}
-                                                        </span>
-                                                    </p>
-                                                )}
+                                                        <p>
+                                                            <span className="text-gray-500">
+                                                                Fuel level:{" "}
+                                                            </span>
+                                                            <span className="font-medium text-gray-800">
+                                                                {fuelLevel !== ""
+                                                                    ? `${fuelLevel}%`
+                                                                    : "-"}
+                                                            </span>
+                                                        </p>
+                                                    )}
                                             </>
                                         )}
 
@@ -2126,8 +2127,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                                         ? "ON"
                                                         : reserveStatus ===
                                                             "NOT_IN_RESERVE"
-                                                          ? "OFF"
-                                                          : "-"}
+                                                            ? "OFF"
+                                                            : "-"}
                                                 </span>
                                             </p>
                                         )}
@@ -2147,13 +2148,6 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                             Services ({selectedServices.length})
                                         </h4>
 
-                                        <button
-                                            type="button"
-                                            onClick={() => setCurrentStep(3)}
-                                            className="text-sm font-medium text-blue-600"
-                                        >
-                                            Edit
-                                        </button>
                                     </div>
 
                                     {selectedServices.length === 0 ? (
@@ -2192,13 +2186,6 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                             Parts ({selectedParts.length})
                                         </h4>
 
-                                        <button
-                                            type="button"
-                                            onClick={() => setCurrentStep(3)}
-                                            className="text-sm font-medium text-blue-600"
-                                        >
-                                            Edit
-                                        </button>
                                     </div>
 
                                     {selectedParts.length === 0 ? (
@@ -2305,8 +2292,8 @@ const JobCardForm = ({ jobCardId, isOpen, onClose }) => {
                                     {isSaving
                                         ? "Saving..."
                                         : isEdit
-                                          ? "Update Job Card"
-                                          : "Create Job Card"}
+                                            ? "Update Job Card"
+                                            : "Create Job Card"}
                                 </button>
                             )}
                         </div>
